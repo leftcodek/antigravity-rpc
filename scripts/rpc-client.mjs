@@ -68,6 +68,7 @@ export class DiscordRpcClient {
 
     const candidates = getDiscordIpcPaths();
     let lastErr = null;
+    let permErr = null;
 
     for (const pipePath of candidates) {
       try {
@@ -81,12 +82,17 @@ export class DiscordRpcClient {
         this.onLog(`Connected to Discord IPC at ${pipePath} as ${this.user?.username ?? 'unknown'}`);
         return true;
       } catch (err) {
-        lastErr = err;
+        if (err?.code === 'EPERM' || err?.code === 'EACCES') {
+          permErr = `Нет доступа к ${pipePath} (${err.code}) — Discord запущен от администратора, а Antigravity нет`;
+        } else if (err?.code !== 'ENOENT') {
+          lastErr = err;
+        }
         this.disconnect();
       }
     }
 
-    this.lastError = lastErr?.message || 'Discord IPC pipe not found';
+    this.lastError =
+      permErr || lastErr?.message || 'Discord не запущен (пайпы discord-ipc-0..9 не найдены)';
     throw new Error(this.lastError);
   }
 
