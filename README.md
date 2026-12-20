@@ -10,6 +10,7 @@
 [![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org)
 [![Antigravity Plugin](https://img.shields.io/badge/Antigravity-Native%20Plugin-5865F2?style=flat-square)](plugin.json)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
+[![Built with Google Antigravity](https://img.shields.io/badge/Built%20with-Google%20Antigravity-4285F4?style=flat-square)](https://github.com/leftcodek/antigravity-rpc)
 
 </div>
 
@@ -118,3 +119,7 @@ Antigravity
 ## Лицензия
 
 [MIT](LICENSE)
+
+---
+
+*Built with Google Antigravity.*
