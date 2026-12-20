@@ -541,41 +541,41 @@ function startServer() {
     writeRuntimeState();
     checkPendingFile();
   });
+
+  // Leader heartbeat every 10s
+  setInterval(() => {
+    if (!isShuttingDown) writeLeaderHeartbeat();
+  }, 10_000).unref();
+
+  // Watchdog: idle transition, optional auto-clear timeout, and Antigravity exit check.
+  setInterval(async () => {
+    if (isShuttingDown) return;
+    config = loadConfig();
+    const now = Date.now();
+    const idleMs = Math.max(15, Number(config.idleAfterSec) || 120) * 1000;
+
+    if (currentEvent && !currentEvent.idle && now - lastEventAt >= idleMs) {
+      currentEvent = { ...currentEvent, idle: true };
+      scheduleFlush(true);
+    }
+
+    const clearAfterMin = Number(config.clearAfterMin);
+    if (Number.isFinite(clearAfterMin) && clearAfterMin > 0 && now - lastEventAt >= clearAfterMin * 60 * 1000) {
+      log('Inactivity timeout reached; clearing presence and exiting');
+      await shutdown(0);
+      return;
+    }
+
+    const agyAlive = await isAntigravityRunning();
+    if (!agyAlive && now - lastEventAt > 60 * 1000) {
+      log('Antigravity.exe no longer running; clearing presence and exiting');
+      await shutdown(0);
+    }
+  }, 30 * 1000).unref();
+
+  process.on('SIGINT', () => shutdown(0));
+  process.on('SIGTERM', () => shutdown(0));
 }
-
-// Leader heartbeat every 10s
-setInterval(() => {
-  if (!isShuttingDown) writeLeaderHeartbeat();
-}, 10_000).unref();
-
-// Watchdog: idle transition, optional auto-clear timeout, and Antigravity exit check.
-setInterval(async () => {
-  if (isShuttingDown) return;
-  config = loadConfig();
-  const now = Date.now();
-  const idleMs = Math.max(15, Number(config.idleAfterSec) || 120) * 1000;
-
-  if (currentEvent && !currentEvent.idle && now - lastEventAt >= idleMs) {
-    currentEvent = { ...currentEvent, idle: true };
-    scheduleFlush(true);
-  }
-
-  const clearAfterMin = Number(config.clearAfterMin);
-  if (Number.isFinite(clearAfterMin) && clearAfterMin > 0 && now - lastEventAt >= clearAfterMin * 60 * 1000) {
-    log('Inactivity timeout reached; clearing presence and exiting');
-    await shutdown(0);
-    return;
-  }
-
-  const agyAlive = await isAntigravityRunning();
-  if (!agyAlive && now - lastEventAt > 60 * 1000) {
-    log('Antigravity.exe no longer running; clearing presence and exiting');
-    await shutdown(0);
-  }
-}, 30 * 1000).unref();
-
-process.on('SIGINT', () => shutdown(0));
-process.on('SIGTERM', () => shutdown(0));
 
 if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
   startServer();
