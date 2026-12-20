@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { DiscordRpcClient } from './rpc-client.mjs';
 import { evaluatePrivacy, renderTemplate } from './opsec.mjs';
 import { formatTokenCount } from './transcript.mjs';
+import { PHASE_ICONS } from './languages.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -198,9 +199,17 @@ export function buildActivityFromEvent(event, config, sessionStartSec) {
   if (config.smallImageKey) {
     assets.small_image = config.smallImageKey;
     if (config.smallImageText) assets.small_text = config.smallImageText;
-  } else if (privacy.langIcon && privacy.lang) {
-    assets.small_image = privacy.langIcon;
-    assets.small_text = privacy.lang;
+  } else if (config.showLanguageIcon !== false) {
+    if (event.idle) {
+      assets.small_image = PHASE_ICONS.idle.icon;
+      assets.small_text = isEn ? PHASE_ICONS.idle.en : PHASE_ICONS.idle.ru;
+    } else if (event.badge?.icon && !privacy.masked) {
+      assets.small_image = event.badge.icon;
+      assets.small_text = event.badge.text || privacy.lang || 'Antigravity';
+    } else if (privacy.langIcon && privacy.lang) {
+      assets.small_image = privacy.langIcon;
+      assets.small_text = privacy.lang;
+    }
   }
 
   const buttons = [];
@@ -255,6 +264,8 @@ function writeRuntimeState() {
     gitBranch: currentEvent?.gitBranch || '',
     repoUrl: currentEvent?.repoUrl || '',
     language: currentEvent?.language || null,
+    badge: currentEvent?.badge || null,
+    phase: currentEvent?.phase || '',
     totalTokens: currentEvent?.totalTokens || 0,
     promptSnippet: currentEvent?.promptSnippet || '',
     opsecMode: Boolean(config.opsecMode),
@@ -410,6 +421,8 @@ function applyEvent(event) {
     stateText: event.stateText || currentEvent?.stateText || '',
     fileName: event.fileName ?? currentEvent?.fileName ?? '',
     language: event.language || currentEvent?.language || null,
+    phase: event.phase || currentEvent?.phase || '',
+    badge: event.badge !== undefined ? event.badge : currentEvent?.badge || null,
     gitBranch: event.gitBranch !== undefined ? event.gitBranch : currentEvent?.gitBranch || '',
     repoUrl: event.repoUrl !== undefined ? event.repoUrl : currentEvent?.repoUrl || '',
     promptSnippet: event.promptSnippet || currentEvent?.promptSnippet || '',

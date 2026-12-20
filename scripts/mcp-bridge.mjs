@@ -27,7 +27,7 @@ const RESOURCE_META = {
   ui: {
     prefersBorder: false,
     csp: {
-      resourceDomains: ['https://cdn.jsdelivr.net'],
+      resourceDomains: ['https://cdn.jsdelivr.net', 'https://img.icons8.com'],
     },
   },
 };

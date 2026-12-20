@@ -467,10 +467,10 @@
     $('dcBadge').innerHTML = opsec ? '<span class="badge-hidden">OPSEC ACTIVE</span>' : '';
 
     const smallEl = $('dcSmall');
-    const langIcon = !opsec && cfg.showLanguageIcon && rt.language && rt.language.icon;
-    if (langIcon) {
-      smallEl.src = langIcon;
-      smallEl.title = rt.language.name || '';
+    const badgeIcon = !opsec && cfg.showLanguageIcon && ((rt.badge && rt.badge.icon) || (rt.language && rt.language.icon));
+    if (badgeIcon) {
+      smallEl.src = badgeIcon;
+      smallEl.title = (rt.badge && rt.badge.text) || (rt.language && rt.language.name) || '';
       smallEl.style.display = 'block';
     } else {
       smallEl.style.display = 'none';

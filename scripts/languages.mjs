@@ -1,58 +1,76 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const DEVICON_BASE = 'https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons';
+const VSCORD_BASE = 'https://cdn.jsdelivr.net/gh/leonardssh/vscord@main/assets/icons';
+const ICONS8_BASE = 'https://img.icons8.com/fluency/96';
 
-function devicon(folder, variant = `${folder}-original.svg`) {
-  // Discord RPC supports direct HTTPS PNG URLs reliably; use PNG-compatible icon CDN
-  // (simpleicons/devicon via wsrv or raw github PNGs). Using skillicons/devicon png mirror:
-  return `${DEVICON_BASE}/${folder}/${variant}`;
+function vscord(name) {
+  return `${VSCORD_BASE}/${name}.png`;
 }
 
-// 40+ languages and formats with clean labels and icon URLs.
+function icons8(name) {
+  return `${ICONS8_BASE}/${name}.png`;
+}
+
+// Verified HTTP 200 image/png icons for every agent phase
+export const PHASE_ICONS = {
+  thinking: { icon: icons8('brain'), ru: 'Размышляет', en: 'Thinking' },
+  terminal: { icon: icons8('console'), ru: 'Терминал', en: 'Terminal' },
+  search: { icon: icons8('search'), ru: 'Поиск по коду', en: 'Code Search' },
+  web: { icon: icons8('internet'), ru: 'Веб-поиск', en: 'Web Search' },
+  browser: { icon: icons8('chrome'), ru: 'Браузер', en: 'Browser' },
+  subagent: { icon: icons8('bot'), ru: 'Субагент', en: 'Subagent' },
+  reverse: { icon: icons8('bug'), ru: 'Реверс-инжиниринг', en: 'Reverse Engineering' },
+  error: { icon: icons8('bug'), ru: 'Разбор ошибки', en: 'Debugging' },
+  idle: { icon: icons8('sleep'), ru: 'Ожидает промпт', en: 'Idle' },
+  code: { icon: icons8('code-file'), ru: 'Код', en: 'Code' },
+};
+
+// 40+ languages and formats with verified HTTP 200 PNG icons (VSCord Discord RPC icon pack)
 export const LANGUAGES = {
-  c: { id: 'c', name: 'C', icon: devicon('c', 'c-original.png') },
-  cpp: { id: 'cpp', name: 'C++', icon: devicon('cplusplus', 'cplusplus-original.png') },
-  csharp: { id: 'csharp', name: 'C#', icon: devicon('csharp', 'csharp-original.png') },
-  rust: { id: 'rust', name: 'Rust', icon: devicon('rust', 'rust-original.png') },
-  python: { id: 'python', name: 'Python', icon: devicon('python', 'python-original.png') },
-  lua: { id: 'lua', name: 'Lua', icon: devicon('lua', 'lua-original.png') },
-  luau: { id: 'luau', name: 'Luau', icon: devicon('lua', 'lua-original.png') },
-  typescript: { id: 'typescript', name: 'TypeScript', icon: devicon('typescript', 'typescript-original.png') },
-  javascript: { id: 'javascript', name: 'JavaScript', icon: devicon('javascript', 'javascript-original.png') },
-  go: { id: 'go', name: 'Go', icon: devicon('go', 'go-original.png') },
-  asm: { id: 'asm', name: 'Assembly', icon: devicon('wasm', 'wasm-original.png') },
-  hlsl: { id: 'hlsl', name: 'HLSL', icon: devicon('opengl', 'opengl-original.png') },
-  glsl: { id: 'glsl', name: 'GLSL', icon: devicon('opengl', 'opengl-original.png') },
-  wgsl: { id: 'wgsl', name: 'WGSL', icon: devicon('opengl', 'opengl-original.png') },
-  powershell: { id: 'powershell', name: 'PowerShell', icon: devicon('powershell', 'powershell-original.png') },
-  batch: { id: 'batch', name: 'Batch', icon: devicon('windows11', 'windows11-original.png') },
-  shell: { id: 'shell', name: 'Shell', icon: devicon('bash', 'bash-original.png') },
-  cmake: { id: 'cmake', name: 'CMake', icon: devicon('cmake', 'cmake-original.png') },
-  makefile: { id: 'makefile', name: 'Makefile', icon: devicon('gnu', 'gnu-original.png') },
-  json: { id: 'json', name: 'JSON', icon: devicon('json', 'json-original.png') },
-  yaml: { id: 'yaml', name: 'YAML', icon: devicon('yaml', 'yaml-original.png') },
-  toml: { id: 'toml', name: 'TOML', icon: devicon('filezilla', 'filezilla-original.png') },
-  markdown: { id: 'markdown', name: 'Markdown', icon: devicon('markdown', 'markdown-original.png') },
-  html: { id: 'html', name: 'HTML', icon: devicon('html5', 'html5-original.png') },
-  css: { id: 'css', name: 'CSS', icon: devicon('css3', 'css3-original.png') },
-  scss: { id: 'scss', name: 'SCSS', icon: devicon('sass', 'sass-original.png') },
-  sql: { id: 'sql', name: 'SQL', icon: devicon('azuresqldatabase', 'azuresqldatabase-original.png') },
-  protobuf: { id: 'protobuf', name: 'Protobuf', icon: devicon('google', 'google-original.png') },
-  docker: { id: 'docker', name: 'Docker', icon: devicon('docker', 'docker-original.png') },
-  java: { id: 'java', name: 'Java', icon: devicon('java', 'java-original.png') },
-  kotlin: { id: 'kotlin', name: 'Kotlin', icon: devicon('kotlin', 'kotlin-original.png') },
-  swift: { id: 'swift', name: 'Swift', icon: devicon('swift', 'swift-original.png') },
-  ruby: { id: 'ruby', name: 'Ruby', icon: devicon('ruby', 'ruby-original.png') },
-  php: { id: 'php', name: 'PHP', icon: devicon('php', 'php-original.png') },
-  zig: { id: 'zig', name: 'Zig', icon: devicon('zig', 'zig-original.png') },
-  nix: { id: 'nix', name: 'Nix', icon: devicon('nixos', 'nixos-original.png') },
-  dart: { id: 'dart', name: 'Dart', icon: devicon('dart', 'dart-original.png') },
-  vue: { id: 'vue', name: 'Vue', icon: devicon('vuejs', 'vuejs-original.png') },
-  svelte: { id: 'svelte', name: 'Svelte', icon: devicon('svelte', 'svelte-original.png') },
-  xml: { id: 'xml', name: 'XML', icon: devicon('xml', 'xml-original.png') },
-  ini: { id: 'ini', name: 'Config', icon: devicon('vim', 'vim-original.png') },
-  nim: { id: 'nim', name: 'Nim', icon: devicon('nim', 'nim-original.png') },
+  c: { id: 'c', name: 'C', icon: vscord('c') },
+  cpp: { id: 'cpp', name: 'C++', icon: vscord('cpp') },
+  csharp: { id: 'csharp', name: 'C#', icon: vscord('csharp') },
+  rust: { id: 'rust', name: 'Rust', icon: vscord('rust') },
+  python: { id: 'python', name: 'Python', icon: vscord('python') },
+  lua: { id: 'lua', name: 'Lua', icon: vscord('lua') },
+  luau: { id: 'luau', name: 'Luau', icon: vscord('lua') },
+  typescript: { id: 'typescript', name: 'TypeScript', icon: vscord('ts') },
+  javascript: { id: 'javascript', name: 'JavaScript', icon: vscord('js') },
+  go: { id: 'go', name: 'Go', icon: vscord('go') },
+  asm: { id: 'asm', name: 'Assembly', icon: vscord('assembly') },
+  hlsl: { id: 'hlsl', name: 'HLSL', icon: icons8('code-file') },
+  glsl: { id: 'glsl', name: 'GLSL', icon: icons8('code-file') },
+  wgsl: { id: 'wgsl', name: 'WGSL', icon: icons8('code-file') },
+  powershell: { id: 'powershell', name: 'PowerShell', icon: vscord('powershell') },
+  batch: { id: 'batch', name: 'Batch', icon: vscord('bat') },
+  shell: { id: 'shell', name: 'Shell', icon: vscord('shell') },
+  cmake: { id: 'cmake', name: 'CMake', icon: vscord('cmake') },
+  makefile: { id: 'makefile', name: 'Makefile', icon: vscord('makefile') },
+  json: { id: 'json', name: 'JSON', icon: vscord('json') },
+  yaml: { id: 'yaml', name: 'YAML', icon: vscord('yaml') },
+  toml: { id: 'toml', name: 'TOML', icon: vscord('toml') },
+  markdown: { id: 'markdown', name: 'Markdown', icon: vscord('markdown') },
+  html: { id: 'html', name: 'HTML', icon: vscord('html') },
+  css: { id: 'css', name: 'CSS', icon: vscord('css') },
+  scss: { id: 'scss', name: 'SCSS', icon: vscord('scss') },
+  sql: { id: 'sql', name: 'SQL', icon: vscord('sql') },
+  protobuf: { id: 'protobuf', name: 'Protobuf', icon: icons8('maintenance') },
+  docker: { id: 'docker', name: 'Docker', icon: vscord('docker') },
+  java: { id: 'java', name: 'Java', icon: vscord('java') },
+  kotlin: { id: 'kotlin', name: 'Kotlin', icon: vscord('kotlin') },
+  swift: { id: 'swift', name: 'Swift', icon: vscord('swift') },
+  ruby: { id: 'ruby', name: 'Ruby', icon: vscord('ruby') },
+  php: { id: 'php', name: 'PHP', icon: vscord('php') },
+  zig: { id: 'zig', name: 'Zig', icon: vscord('zig') },
+  nix: { id: 'nix', name: 'Nix', icon: vscord('nix') },
+  dart: { id: 'dart', name: 'Dart', icon: vscord('dart') },
+  vue: { id: 'vue', name: 'Vue', icon: vscord('vue') },
+  svelte: { id: 'svelte', name: 'Svelte', icon: vscord('svelte') },
+  xml: { id: 'xml', name: 'XML', icon: vscord('xml') },
+  ini: { id: 'ini', name: 'Config', icon: icons8('maintenance') },
+  nim: { id: 'nim', name: 'Nim', icon: vscord('nim') },
+  text: { id: 'text', name: 'Text', icon: vscord('text') },
 };
 
 const EXT_MAP = {
@@ -144,6 +162,7 @@ const EXT_MAP = {
   '.cfg': 'ini',
   '.conf': 'ini',
   '.nim': 'nim',
+  '.txt': 'text',
 };
 
 const BASENAME_MAP = {
@@ -226,12 +245,10 @@ export function normalizePublicRepoUrl(rawUrl) {
   const s = rawUrl.trim();
   let httpsUrl = null;
 
-  // git@github.com:user/repo.git -> https://github.com/user/repo
   const sshMatch = s.match(/^git@([a-zA-Z0-9.-]+):(.+?)(?:\.git)?$/);
   if (sshMatch) {
     httpsUrl = `https://${sshMatch[1]}/${sshMatch[2]}`;
   } else if (/^https?:\/\//i.test(s)) {
-    // Strip embedded credentials if any
     httpsUrl = s.replace(/^https?:\/\/[^@/]+@/i, 'https://').replace(/\.git$/i, '');
   }
 
@@ -239,7 +256,6 @@ export function normalizePublicRepoUrl(rawUrl) {
   try {
     const u = new URL(httpsUrl);
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
-    // Only treat known public code hosts as public repo button candidates by default
     const host = u.hostname.toLowerCase();
     const isKnownHost =
       host === 'github.com' ||
@@ -270,7 +286,6 @@ export function detectGitContext(workspacePath) {
   }
 
   try {
-    // For worktrees, config may live in commondir
     let configPath = path.join(gitDir, 'config');
     if (!fs.existsSync(configPath)) {
       const commonFile = path.join(gitDir, 'commondir');

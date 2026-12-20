@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
+  PHASE_ICONS,
   detectLanguageFromFile,
   detectLanguageFromWorkspace,
   detectGitContext,
@@ -94,6 +95,7 @@ export function describeHookEvent(payload, cfg = {}) {
     return {
       stateText: isEn ? 'Starting a new session' : 'Начал новую сессию',
       idle: false,
+      phase: 'thinking',
       filePath,
     };
   }
@@ -110,6 +112,7 @@ export function describeHookEvent(payload, cfg = {}) {
             ? 'Thinking...'
             : 'Думает над задачей...',
       idle: false,
+      phase: 'thinking',
       filePath,
     };
   }
@@ -118,6 +121,7 @@ export function describeHookEvent(payload, cfg = {}) {
     return {
       stateText: isEn ? 'Reviewing next step...' : 'Планирует следующий шаг...',
       idle: false,
+      phase: 'thinking',
       filePath,
     };
   }
@@ -125,18 +129,20 @@ export function describeHookEvent(payload, cfg = {}) {
   if (eventName === 'PostToolUse') {
     const mcpLabel = describeReverseMcpTool(toolName, isEn);
     if (mcpLabel) {
-      return { stateText: mcpLabel, idle: false, filePath };
+      return { stateText: mcpLabel, idle: false, phase: 'reverse', filePath };
     }
     if (payload?.error) {
       return {
         stateText: isEn ? 'Handling tool error...' : 'Разбирает ошибку...',
         idle: false,
+        phase: 'error',
         filePath,
       };
     }
     return {
       stateText: isEn ? 'Processing tool result...' : 'Обрабатывает результат...',
       idle: false,
+      phase: 'thinking',
       filePath,
     };
   }
@@ -147,6 +153,7 @@ export function describeHookEvent(payload, cfg = {}) {
       return {
         stateText: isEn ? 'Paused • Waiting for prompt' : 'На паузе • Ждёт команду',
         idle: true,
+        phase: 'idle',
         filePath,
       };
     }
@@ -154,12 +161,14 @@ export function describeHookEvent(payload, cfg = {}) {
       return {
         stateText: isEn ? 'Stopped on error' : 'Остановился на ошибке',
         idle: true,
+        phase: 'error',
         filePath,
       };
     }
     return {
       stateText: isEn ? 'Done • Waiting for prompt' : 'Готово • Ожидает промпт',
       idle: true,
+      phase: 'idle',
       filePath,
     };
   }
@@ -167,11 +176,11 @@ export function describeHookEvent(payload, cfg = {}) {
   if (eventName === 'PreToolUse') {
     const mcpLabel = describeReverseMcpTool(toolName, isEn);
     if (mcpLabel) {
-      return { stateText: mcpLabel, idle: false, filePath };
+      return { stateText: mcpLabel, idle: false, phase: 'reverse', filePath };
     }
 
     if (toolName === 'update_focus' && typeof args.focus === 'string' && args.focus.trim()) {
-      return { stateText: args.focus.trim(), idle: false, filePath };
+      return { stateText: args.focus.trim(), idle: false, phase: 'thinking', filePath };
     }
 
     if (toolName === 'read_file' || toolName === 'view_file' || toolName === 'view_file_outline') {
@@ -184,6 +193,7 @@ export function describeHookEvent(payload, cfg = {}) {
             ? 'Reading project'
             : 'Чтение проекта',
         idle: false,
+        phase: 'file',
         filePath,
       };
     }
@@ -202,6 +212,7 @@ export function describeHookEvent(payload, cfg = {}) {
             ? 'Editing code'
             : 'Правка кода',
         idle: false,
+        phase: 'file',
         filePath,
       };
     }
@@ -216,6 +227,7 @@ export function describeHookEvent(payload, cfg = {}) {
             ? 'Writing file'
             : 'Запись файла',
         idle: false,
+        phase: 'file',
         filePath,
       };
     }
@@ -226,6 +238,7 @@ export function describeHookEvent(payload, cfg = {}) {
         return {
           stateText: isEn ? `Terminal: ${summary}` : `Терминал: ${summary}`,
           idle: false,
+          phase: 'terminal',
           filePath,
         };
       }
@@ -240,6 +253,7 @@ export function describeHookEvent(payload, cfg = {}) {
             ? 'Running terminal command'
             : 'Команда в терминале',
         idle: false,
+        phase: 'terminal',
         filePath,
       };
     }
@@ -248,6 +262,7 @@ export function describeHookEvent(payload, cfg = {}) {
       return {
         stateText: isEn ? 'Searching the web' : 'Веб-поиск',
         idle: false,
+        phase: 'web',
         filePath,
       };
     }
@@ -256,6 +271,7 @@ export function describeHookEvent(payload, cfg = {}) {
       return {
         stateText: isEn ? 'Searching codebase' : 'Ищет по проекту',
         idle: false,
+        phase: 'search',
         filePath,
       };
     }
@@ -263,10 +279,20 @@ export function describeHookEvent(payload, cfg = {}) {
     if (toolName === 'invoke_subagent') {
       const typeName = String(args.TypeName || '').toLowerCase();
       if (typeName === 'browser') {
-        return { stateText: isEn ? 'Browsing the web' : 'Работает в браузере', idle: false, filePath };
+        return {
+          stateText: isEn ? 'Browsing the web' : 'Работает в браузере',
+          idle: false,
+          phase: 'browser',
+          filePath,
+        };
       }
       if (typeName === 'image-generator') {
-        return { stateText: isEn ? 'Generating image' : 'Генерирует картинку', idle: false, filePath };
+        return {
+          stateText: isEn ? 'Generating image' : 'Генерирует картинку',
+          idle: false,
+          phase: 'subagent',
+          filePath,
+        };
       }
       const role = typeof args.Role === 'string' ? args.Role.trim() : '';
       return {
@@ -278,6 +304,7 @@ export function describeHookEvent(payload, cfg = {}) {
             ? 'Running subagent'
             : 'Запускает субагента',
         idle: false,
+        phase: 'subagent',
         filePath,
       };
     }
@@ -286,6 +313,7 @@ export function describeHookEvent(payload, cfg = {}) {
       return {
         stateText: isEn ? 'Waiting for your answer' : 'Ждёт ответ пользователя',
         idle: true,
+        phase: 'idle',
         filePath,
       };
     }
@@ -299,6 +327,7 @@ export function describeHookEvent(payload, cfg = {}) {
           ? 'Vibe-coding'
           : 'Вайбкодит',
       idle: false,
+      phase: 'code',
       filePath,
     };
   }
@@ -306,6 +335,7 @@ export function describeHookEvent(payload, cfg = {}) {
   return {
     stateText: isEn ? 'Vibe-coding' : 'Вайбкодит',
     idle: false,
+    phase: 'code',
     filePath,
   };
 }
@@ -379,9 +409,21 @@ async function main() {
   if (hasClientId) {
     const workspacePath = extractWorkspacePath(payload);
     const desc = describeHookEvent(payload, cfg);
-    const lang =
-      detectLanguageFromFile(desc.filePath) || detectLanguageFromWorkspace(workspacePath);
+    const isEn = cfg.language === 'en';
+    const fileLang = detectLanguageFromFile(desc.filePath);
+    const lang = fileLang || detectLanguageFromWorkspace(workspacePath);
     const git = detectGitContext(workspacePath);
+
+    // Choose badge icon: file language icon when touching a file, otherwise phase icon (thinking/terminal/web/browser/reverse/idle/etc.)
+    let badge = null;
+    if (desc.phase === 'file' && fileLang) {
+      badge = { icon: fileLang.icon, text: fileLang.name };
+    } else if (desc.phase && PHASE_ICONS[desc.phase]) {
+      const p = PHASE_ICONS[desc.phase];
+      badge = { icon: p.icon, text: isEn ? p.en : p.ru };
+    } else if (lang) {
+      badge = { icon: lang.icon, text: lang.name };
+    }
 
     let promptSnippet = '';
     if (typeof payload?.lastUserInput === 'string' && payload.lastUserInput.trim()) {
@@ -399,8 +441,14 @@ async function main() {
           promptSnippet = info.displayPrompt;
         }
         if (eventName === 'PostInvocation' && info.lastToolName) {
-          const mcpTail = describeReverseMcpTool(info.lastToolName, cfg.language === 'en');
-          if (mcpTail) desc.stateText = mcpTail;
+          const mcpTail = describeReverseMcpTool(info.lastToolName, isEn);
+          if (mcpTail) {
+            desc.stateText = mcpTail;
+            badge = {
+              icon: PHASE_ICONS.reverse.icon,
+              text: isEn ? PHASE_ICONS.reverse.en : PHASE_ICONS.reverse.ru,
+            };
+          }
         }
       }
     }
@@ -413,6 +461,8 @@ async function main() {
       stateText: desc.stateText,
       fileName: desc.filePath ? path.basename(desc.filePath.replace(/[\\/]+$/, '')) : '',
       language: lang,
+      phase: desc.phase || 'code',
+      badge,
       gitBranch: git.branch,
       repoUrl: git.repoUrl,
       promptSnippet,
