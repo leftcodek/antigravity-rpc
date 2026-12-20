@@ -186,12 +186,15 @@
     </div>
     <div class="field">
       <label for="stateTemplate">Шаблон нижней строки (state)</label>
-      <input id="stateTemplate" type="text" placeholder="{action}" />
+      <input id="stateTemplate" type="text" placeholder="{prompt} · {tokens}" />
       <div class="chips" data-target="stateTemplate">
+        <span class="chip">{prompt}</span>
+        <span class="chip">{tokens}</span>
+        <span class="chip">{project}</span>
+        <span class="chip">{branch}</span>
         <span class="chip">{action}</span>
         <span class="chip">{file}</span>
         <span class="chip">{lang}</span>
-        <span class="chip">{prompt}</span>
       </div>
     </div>
     <label class="check">
@@ -380,10 +383,10 @@
   }
 
   function renderTemplateLocal(tpl, vars) {
-    let out = String(tpl || '').replace(/\{(project|branch|model|lang|file|action|prompt)\}/g, (_, k) => (vars[k] || '').trim());
+    let out = String(tpl || '').replace(/\{(project|branch|model|lang|file|action|prompt|tokens)\}/g, (_, k) => (vars[k] || '').trim());
     out = out.replace(/\(\s*\)|\[\s*\]/g, '');
-    out = out.replace(/\s*[•|—]\s*(?=[•|—]|$)/g, '');
-    out = out.replace(/^\s*[•|—]\s*/g, '');
+    out = out.replace(/\s*[•·|—]\s*(?=[•·|—]|$)/g, '');
+    out = out.replace(/^\s*[•·|—]\s*/g, '');
     return out.replace(/\s{2,}/g, ' ').trim();
   }
 
@@ -436,14 +439,20 @@
     $('btnOpsec').className = opsec ? 'opsec-on' : '';
     $('btnOpsec').textContent = opsec ? 'OPSEC: ВКЛ' : 'OPSEC: ВЫКЛ';
 
+    const tokNum = Number(rt.totalTokens) || 0;
+    const tokStr = tokNum >= 1e6 ? (tokNum / 1e6).toFixed(1) + (isEn ? 'M tok' : 'M ток.')
+      : tokNum >= 1e3 ? (tokNum / 1e3).toFixed(1) + (isEn ? 'K tok' : 'K ток.')
+      : tokNum > 0 ? tokNum + (isEn ? ' tok' : ' ток.') : (isEn ? '1.2M tok' : '1.2M ток.');
+
     const vars = {
       project: !opsec && cfg.showWorkspace ? (rt.project || 'zond') : (isEn ? 'Private Workspace' : 'Приватный проект'),
       branch: !opsec && cfg.showGitBranch ? (rt.gitBranch || 'main') : '',
       model: !opsec && cfg.showModel ? 'Gemini Neon' : '',
       lang: (rt.language && rt.language.name) || 'C++',
       file: !opsec && cfg.showFileName ? 'main.cpp' : '',
-      action: (rt.activity && rt.activity.state) || (isEn ? 'Editing code' : 'Редактирует код'),
-      prompt: !opsec && cfg.showPrompt ? 'Refactor overlay' : '',
+      action: (rt.activity && rt.activity.details) || (isEn ? 'Editing main.cpp' : 'Правка main.cpp'),
+      prompt: !opsec && cfg.showPrompt ? (rt.promptSnippet || (isEn ? 'Build Discord RPC plugin' : 'сделай дискорд рпс для антигравити')) : (!opsec && cfg.showWorkspace ? (rt.project || 'zond') : (isEn ? 'Private Workspace' : 'Приватный проект')),
+      tokens: tokStr,
     };
 
     const details = cfg.manualOverride.enabled && cfg.manualOverride.details.trim()

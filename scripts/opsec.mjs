@@ -47,7 +47,7 @@ export function evaluatePrivacy(event, config) {
   const showGitBranch = !opsec && config.showGitBranch !== false;
   const showFileName = !opsec && config.showFileName !== false;
   const showModel = !opsec && config.showModel !== false;
-  const showPrompt = !opsec && config.showPrompt === true;
+  const showPrompt = !opsec && config.showPrompt !== false;
   const showRepoButton = !opsec && config.showRepoButton === true;
 
   return {
@@ -70,15 +70,18 @@ export function evaluatePrivacy(event, config) {
 
 export function renderTemplate(template, vars) {
   if (!template || typeof template !== 'string') return '';
-  let out = template.replace(/\{(project|branch|model|lang|file|action|prompt)\}/g, (_, key) => {
-    const v = vars[key];
-    return typeof v === 'string' ? v.trim() : '';
-  });
+  let out = template.replace(
+    /\{(project|branch|model|lang|file|action|prompt|tokens)\}/g,
+    (_, key) => {
+      const v = vars[key];
+      return typeof v === 'string' ? v.trim() : '';
+    },
+  );
 
-  // Clean up empty brackets and dangling bullet/dash separators
+  // Clean up empty brackets and dangling bullet/middle-dot/dash separators
   out = out.replace(/\(\s*\)|\[\s*\]/g, '');
-  out = out.replace(/\s*[•|—]\s*(?=[•|—]|$)/g, '');
-  out = out.replace(/^\s*[•|—]\s*/g, '');
+  out = out.replace(/\s*[•·|—]\s*(?=[•·|—]|$)/g, '');
+  out = out.replace(/^\s*[•·|—]\s*/g, '');
   out = out.replace(/\s{2,}/g, ' ').trim();
   return out;
 }

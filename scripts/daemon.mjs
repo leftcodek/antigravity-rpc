@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DiscordRpcClient } from './rpc-client.mjs';
 import { evaluatePrivacy, renderTemplate } from './opsec.mjs';
+import { formatTokenCount } from './transcript.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -28,13 +29,13 @@ export const DEFAULT_CONFIG = {
   showGitBranch: true,
   showFileName: true,
   showModel: true,
-  showPrompt: false,
+  showPrompt: true,
   showLanguageIcon: true,
   showRepoButton: false,
   ignoredWorkspaces: [],
   ignoredWorkspaceAction: 'mask',
-  detailsTemplate: '{project} ({branch}) • {model}',
-  stateTemplate: '{action}',
+  detailsTemplate: '{action}',
+  stateTemplate: '{prompt} · {tokens}',
   manualOverride: {
     enabled: false,
     details: '',
@@ -156,6 +157,9 @@ export function buildActivityFromEvent(event, config, sessionStartSec) {
       : 'Ожидает промпт'
     : event.stateText || (isEn ? 'Vibe-coding' : 'Вайбкодит');
 
+  const tokensStr = formatTokenCount(event.totalTokens, config.language);
+  const promptOrProject = privacy.prompt || privacy.project;
+
   const vars = {
     project: privacy.project,
     branch: privacy.branch,
@@ -163,7 +167,8 @@ export function buildActivityFromEvent(event, config, sessionStartSec) {
     lang: privacy.lang,
     file: privacy.file,
     action,
-    prompt: privacy.prompt,
+    prompt: promptOrProject,
+    tokens: tokensStr,
   };
 
   let details;
@@ -250,6 +255,8 @@ function writeRuntimeState() {
     gitBranch: currentEvent?.gitBranch || '',
     repoUrl: currentEvent?.repoUrl || '',
     language: currentEvent?.language || null,
+    totalTokens: currentEvent?.totalTokens || 0,
+    promptSnippet: currentEvent?.promptSnippet || '',
     opsecMode: Boolean(config.opsecMode),
     sessionStartSec,
     lastEventAt,
@@ -406,6 +413,10 @@ function applyEvent(event) {
     gitBranch: event.gitBranch !== undefined ? event.gitBranch : currentEvent?.gitBranch || '',
     repoUrl: event.repoUrl !== undefined ? event.repoUrl : currentEvent?.repoUrl || '',
     promptSnippet: event.promptSnippet || currentEvent?.promptSnippet || '',
+    totalTokens:
+      typeof event.totalTokens === 'number' && event.totalTokens > 0
+        ? event.totalTokens
+        : currentEvent?.totalTokens || 0,
     idle: Boolean(event.idle),
     hookEventName: event.hookEventName || '',
   };

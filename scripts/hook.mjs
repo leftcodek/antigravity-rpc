@@ -8,7 +8,7 @@ import {
   detectLanguageFromWorkspace,
   detectGitContext,
 } from './languages.mjs';
-import { readTranscriptTail } from './transcript.mjs';
+import { readTranscriptInfo } from './transcript.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -179,10 +179,10 @@ export function describeHookEvent(payload, cfg = {}) {
         stateText: file
           ? isEn
             ? `Reading ${file}`
-            : `Читает ${file}`
+            : `Чтение ${file}`
           : isEn
             ? 'Reading project'
-            : 'Читает проект',
+            : 'Чтение проекта',
         idle: false,
         filePath,
       };
@@ -197,10 +197,10 @@ export function describeHookEvent(payload, cfg = {}) {
         stateText: file
           ? isEn
             ? `Editing ${file}`
-            : `Редактирует ${file}`
+            : `Правка ${file}`
           : isEn
             ? 'Editing code'
-            : 'Редактирует код',
+            : 'Правка кода',
         idle: false,
         filePath,
       };
@@ -211,10 +211,10 @@ export function describeHookEvent(payload, cfg = {}) {
         stateText: file
           ? isEn
             ? `Writing ${file}`
-            : `Пишет ${file}`
+            : `Запись ${file}`
           : isEn
             ? 'Writing file'
-            : 'Пишет файл',
+            : 'Запись файла',
         idle: false,
         filePath,
       };
@@ -385,16 +385,21 @@ async function main() {
 
     let promptSnippet = '';
     if (typeof payload?.lastUserInput === 'string' && payload.lastUserInput.trim()) {
-      promptSnippet = payload.lastUserInput.replace(/\s+/g, ' ').trim().slice(0, 64);
+      promptSnippet = payload.lastUserInput.replace(/\s+/g, ' ').trim().slice(0, 80);
     }
 
-    // Read transcript.jsonl tail for richer context on PostInvocation / PostToolUse / missing prompt
-    if (payload?.transcriptPath && (!promptSnippet || eventName === 'PostInvocation')) {
-      const tail = readTranscriptTail(payload.transcriptPath);
-      if (tail) {
-        if (!promptSnippet && tail.lastUserText) promptSnippet = tail.lastUserText;
-        if (eventName === 'PostInvocation' && tail.lastToolName) {
-          const mcpTail = describeReverseMcpTool(tail.lastToolName, cfg.language === 'en');
+    let totalTokens = 0;
+    let transcriptModel = '';
+    if (payload?.transcriptPath) {
+      const info = readTranscriptInfo(payload.transcriptPath);
+      if (info) {
+        totalTokens = info.totalTokens || 0;
+        transcriptModel = info.lastModel || '';
+        if (info.displayPrompt && (!promptSnippet || promptSnippet.length < 12)) {
+          promptSnippet = info.displayPrompt;
+        }
+        if (eventName === 'PostInvocation' && info.lastToolName) {
+          const mcpTail = describeReverseMcpTool(info.lastToolName, cfg.language === 'en');
           if (mcpTail) desc.stateText = mcpTail;
         }
       }
@@ -404,13 +409,14 @@ async function main() {
       hookEventName: eventName,
       workspacePath,
       project: extractProjectName(payload),
-      modelName: payload?.modelName || '',
+      modelName: payload?.modelName || transcriptModel || '',
       stateText: desc.stateText,
       fileName: desc.filePath ? path.basename(desc.filePath.replace(/[\\/]+$/, '')) : '',
       language: lang,
       gitBranch: git.branch,
       repoUrl: git.repoUrl,
       promptSnippet,
+      totalTokens,
       idle: desc.idle,
     };
 

@@ -1,79 +1,124 @@
 import fs from 'node:fs';
 
+function cleanUserPrompt(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  let text = raw;
+  const reqMatch = text.match(/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/i);
+  if (reqMatch) {
+    text = reqMatch[1];
+  }
+  text = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  return text.slice(0, 80);
+}
+
+export function formatTokenCount(total, lang = 'ru') {
+  const n = Number(total) || 0;
+  if (n <= 0) return '';
+  const unit = lang === 'en' ? 'tok' : 'ток.';
+  if (n >= 1_000_000) {
+    return `${(n / 1_000_000).toFixed(1)}M ${unit}`;
+  }
+  if (n >= 1_000) {
+    return `${(n / 1_000).toFixed(1)}K ${unit}`;
+  }
+  return `${n} ${unit}`;
+}
+
 /**
- * Reads the last `maxBytes` of transcript.jsonl and extracts the latest
- * meaningful phase / tool name / prompt snippet without loading large files.
+ * Reads Antigravity's transcript.jsonl:
+ * - Sums input_tokens + cache_read_tokens + output_tokens across PLANNER_RESPONSE steps
+ * - Extracts the first meaningful USER_INPUT (conversation topic) and latest USER_INPUT
+ * - Extracts the latest tool call / model name from the tail
  */
-export function readTranscriptTail(transcriptPath, maxBytes = 32768) {
+export function readTranscriptInfo(transcriptPath) {
   if (!transcriptPath || typeof transcriptPath !== 'string') return null;
-  let fd = null;
   try {
     const stat = fs.statSync(transcriptPath);
     if (!stat.isFile() || stat.size === 0) return null;
 
-    const readSize = Math.min(stat.size, maxBytes);
-    const start = stat.size - readSize;
-    const buf = Buffer.alloc(readSize);
-    fd = fs.openSync(transcriptPath, 'r');
-    fs.readSync(fd, buf, 0, readSize, start);
-
-    const text = buf.toString('utf8');
-    const lines = text.split(/\r?\n/).filter((l) => l.trim().startsWith('{'));
-
+    // Fast token sum across the full transcript (bounded to 8 MiB safety cap)
+    let totalTokens = 0;
+    let firstPrompt = '';
+    let lastPrompt = '';
     let lastToolName = '';
-    let lastUserText = '';
-    let lastStepType = '';
+    let lastModel = '';
 
-    for (let i = lines.length - 1; i >= 0; i--) {
-      let obj;
-      try {
-        obj = JSON.parse(lines[i]);
-      } catch {
+    const raw =
+      stat.size <= 8 * 1024 * 1024
+        ? fs.readFileSync(transcriptPath, 'utf8')
+        : (() => {
+            const fd = fs.openSync(transcriptPath, 'r');
+            try {
+              const buf = Buffer.alloc(2 * 1024 * 1024);
+              fs.readSync(fd, buf, 0, buf.length, stat.size - buf.length);
+              return buf.toString('utf8');
+            } finally {
+              fs.closeSync(fd);
+            }
+          })();
+
+    const lines = raw.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!line || line[0] !== '{') continue;
+
+      // Fast-path regex for token numbers without full JSON.parse on giant tool outputs
+      if (line.includes('"PLANNER_RESPONSE"')) {
+        const inp = line.match(/"input_tokens":(\d+)/);
+        const cache = line.match(/"cache_read_tokens":(\d+)/);
+        const out = line.match(/"output_tokens":(\d+)/);
+        if (inp) totalTokens += Number(inp[1]);
+        if (cache) totalTokens += Number(cache[1]);
+        if (out) totalTokens += Number(out[1]);
+        const mod = line.match(/"model":"([^"]+)"/);
+        if (mod) lastModel = mod[1];
         continue;
       }
 
-      if (!lastStepType && typeof obj.type === 'string') {
-        lastStepType = obj.type;
-      }
-
-      if (!lastToolName) {
-        const toolName =
-          obj.toolCall?.name ||
-          obj.tool_call?.name ||
-          obj.name ||
-          (typeof obj.stepType === 'string' ? obj.stepType : '');
-        if (toolName && typeof toolName === 'string') {
-          lastToolName = toolName;
-        }
-      }
-
-      if (!lastUserText) {
-        const role = String(obj.role || obj.author || '').toLowerCase();
-        if (role === 'user' || obj.userInput || obj.user_input) {
-          const raw =
-            obj.userInput ||
-            obj.user_input ||
-            (typeof obj.content === 'string' ? obj.content : '') ||
-            (typeof obj.text === 'string' ? obj.text : '');
-          if (raw && raw.trim()) {
-            lastUserText = raw.replace(/\s+/g, ' ').trim().slice(0, 64);
+      if (line.includes('"USER_INPUT"')) {
+        try {
+          const obj = JSON.parse(line);
+          const cleaned = cleanUserPrompt(obj.content || obj.userInput || obj.text || '');
+          if (cleaned) {
+            if (!firstPrompt) firstPrompt = cleaned;
+            lastPrompt = cleaned;
           }
+        } catch {
+          // Ignore malformed line.
         }
+        continue;
       }
 
-      if (lastToolName && lastUserText) break;
+      if (line.includes('"toolCall"') || line.includes('"tool_call"')) {
+        const m = line.match(/"name":"([^"]+)"/);
+        if (m) lastToolName = m[1];
+      }
     }
 
-    return { lastToolName, lastUserText, lastStepType };
+    // Prefer latest prompt if descriptive enough; otherwise keep the conversation's main topic
+    const displayPrompt = lastPrompt && lastPrompt.length >= 12 ? lastPrompt : firstPrompt || lastPrompt;
+
+    return {
+      totalTokens,
+      firstPrompt,
+      lastPrompt,
+      displayPrompt,
+      lastToolName,
+      lastModel,
+    };
   } catch {
     return null;
-  } finally {
-    if (fd !== null) {
-      try {
-        fs.closeSync(fd);
-      } catch {
-        // Ignore.
-      }
-    }
   }
+}
+
+// Backwards-compatible alias
+export function readTranscriptTail(transcriptPath) {
+  const info = readTranscriptInfo(transcriptPath);
+  if (!info) return null;
+  return {
+    lastToolName: info.lastToolName,
+    lastUserText: info.displayPrompt,
+    totalTokens: info.totalTokens,
+    lastModel: info.lastModel,
+  };
 }
