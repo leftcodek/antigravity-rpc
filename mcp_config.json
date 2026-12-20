@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "discord-rpc-autostart": {
+      "command": "node",
+      "args": [
+        "scripts/mcp-bridge.mjs"
+      ]
+    }
+  }
+}

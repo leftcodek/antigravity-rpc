@@ -1,0 +1,18 @@
+{
+  "name": "discord-rpc",
+  "displayName": "Discord RPC",
+  "version": "1.0.0",
+  "description": "Live Discord Rich Presence for Google Antigravity — shows your active project, model, real-time agent actions, and session timer with zero dependencies.",
+  "author": {
+    "name": "leftcodek",
+    "url": "https://github.com/leftcodek"
+  },
+  "homepage": "https://github.com/leftcodek/antigravity-rpc",
+  "repository": "https://github.com/leftcodek/antigravity-rpc",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Настрой Discord RPC и проверь статус подключения",
+    "Скрой имена файлов в Discord Rich Presence",
+    "Останови Discord RPC демона"
+  ]
+}
