@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Discord RPC Control Panel</title>
+<style>
+  :root {
+    --bg-1: var(--color-background-primary, #111214);
+    --bg-2: var(--color-background-secondary, #1a1b1f);
+    --bg-3: var(--color-background-tertiary, #23252b);
+    --txt-1: var(--color-text-primary, #f2f3f5);
+    --txt-2: var(--color-text-secondary, #b5bac1);
+    --txt-3: var(--color-text-tertiary, #80848e);
+    --bdr: var(--color-border-primary, rgba(255, 255, 255, 0.1));
+    --accent: #5865f2;
+    --accent-hover: #4752c4;
+    --green: #23a55a;
+    --red: #da373c;
+    --amber: #f0b232;
+    --font: var(--font-sans, system-ui, -apple-system, Segoe UI, Roboto, sans-serif);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 16px;
+    background: var(--bg-1);
+    color: var(--txt-1);
+    font-family: var(--font);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .wrap { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 12px 14px; background: var(--bg-2); border: 1px solid var(--bdr); border-radius: 10px;
+  }
+  .title-row { display: flex; align-items: center; gap: 10px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--red); flex-shrink: 0; }
+  .dot.ok { background: var(--green); box-shadow: 0 0 8px rgba(35,165,90,0.6); }
+  .title { font-weight: 700; font-size: 15px; }
+  .sub { font-size: 12px; color: var(--txt-2); }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  button {
+    border: 1px solid var(--bdr); background: var(--bg-3); color: var(--txt-1);
+    padding: 6px 11px; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600;
+    transition: background .15s, border-color .15s;
+  }
+  button:hover { background: #2e3038; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { background: var(--accent-hover); }
+  button.danger { background: rgba(218,55,60,0.16); border-color: rgba(218,55,60,0.45); color: #ff8e91; }
+  button.opsec-on { background: rgba(240,178,50,0.2); border-color: var(--amber); color: #ffd67c; }
+
+  /* Discord Profile Activity Card Preview */
+  .discord-card {
+    background: #1e1f22; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px;
+    padding: 14px 16px; color: #f2f3f5;
+  }
+  .dc-head {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+    color: #b5bac1; margin-bottom: 10px;
+  }
+  .dc-body { display: flex; gap: 14px; align-items: center; }
+  .dc-art { position: relative; width: 64px; height: 64px; flex-shrink: 0; }
+  .dc-large {
+    width: 64px; height: 64px; border-radius: 10px; object-fit: cover;
+    background: #2b2d31; display: block;
+  }
+  .dc-small {
+    position: absolute; right: -4px; bottom: -4px; width: 24px; height: 24px;
+    border-radius: 50%; background: #1e1f22; border: 2px solid #1e1f22;
+    object-fit: contain; padding: 2px;
+  }
+  .dc-info { min-width: 0; flex: 1; }
+  .dc-app { font-weight: 700; font-size: 14px; color: #fff; }
+  .dc-line { font-size: 13px; color: #dbdee1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dc-timer { font-size: 12px; color: #23a55a; font-weight: 600; margin-top: 2px; }
+  .dc-buttons { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .dc-btn {
+    background: #4e5058; color: #fff; font-size: 12px; font-weight: 600;
+    padding: 5px 12px; border-radius: 4px; text-decoration: none; display: inline-block;
+  }
+  .badge-hidden {
+    background: rgba(240,178,50,0.2); color: #ffd67c; padding: 2px 8px;
+    border-radius: 99px; font-size: 11px; font-weight: 700;
+  }
+
+  /* Tabs */
+  .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--bdr); padding-bottom: 8px; }
+  .tab { background: transparent; border-color: transparent; color: var(--txt-2); }
+  .tab.active { background: var(--bg-3); border-color: var(--bdr); color: var(--txt-1); }
+  .panel {
+    display: none; flex-direction: column; gap: 12px;
+    background: var(--bg-2); border: 1px solid var(--bdr); border-radius: 10px; padding: 14px;
+  }
+  .panel.active { display: flex; }
+
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 560px) { .row { grid-template-columns: 1fr; } }
+  label { font-size: 12px; font-weight: 600; color: var(--txt-2); }
+  input[type="text"], input[type="number"], select, textarea {
+    width: 100%; background: var(--bg-1); color: var(--txt-1);
+    border: 1px solid var(--bdr); border-radius: 6px; padding: 7px 9px;
+    font-family: var(--font); font-size: 13px;
+  }
+  textarea { min-height: 76px; resize: vertical; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+  .check {
+    display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none;
+    padding: 6px 8px; background: var(--bg-1); border: 1px solid var(--bdr); border-radius: 6px;
+  }
+  .check input { margin: 0; accent-color: var(--accent); }
+  .chips { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 2px; }
+  .chip {
+    font-size: 11px; padding: 2px 7px; border-radius: 99px;
+    background: rgba(88,101,242,0.18); color: #bfc6ff; border: 1px solid rgba(88,101,242,0.35);
+    cursor: pointer; font-family: ui-monospace, Consolas, monospace;
+  }
+  .chip:hover { background: rgba(88,101,242,0.35); }
+  .footer {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding-top: 4px;
+  }
+  .toast { font-size: 12px; color: var(--txt-2); }
+  .toast.ok { color: var(--green); }
+  .toast.err { color: #ff8e91; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <div class="title-row">
+      <div id="statusDot" class="dot"></div>
+      <div>
+        <div class="title">Antigravity Discord RPC</div>
+        <div id="statusSub" class="sub">Загрузка состояния...</div>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="btnOpsec" title="Мгновенно включить/выключить OPSEC">OPSEC</button>
+      <button id="btnTest">Тест</button>
+      <button id="btnReload">Перезапуск</button>
+      <button id="btnStop" class="danger">Стоп</button>
+    </div>
+  </div>
+
+  <div class="discord-card">
+    <div class="dc-head">
+      <span>Предпросмотр карточки Discord</span>
+      <span id="dcBadge"></span>
+    </div>
+    <div class="dc-body">
+      <div class="dc-art">
+        <img id="dcLarge" class="dc-large" src="__ANTIGRAVITY_ICON_DATA_URI__" alt="Antigravity" />
+        <img id="dcSmall" class="dc-small" style="display:none" alt="" />
+      </div>
+      <div class="dc-info">
+        <div class="dc-app">Antigravity</div>
+        <div id="dcDetails" class="dc-line">Проект: zond</div>
+        <div id="dcState" class="dc-line">Ожидает промпт</div>
+        <div id="dcTimer" class="dc-timer">00:00:00 прошло</div>
+      </div>
+    </div>
+    <div id="dcButtons" class="dc-buttons"></div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="general">Шаблоны и текст</button>
+    <button class="tab" data-tab="opsec">Приватность (OPSEC)</button>
+    <button class="tab" data-tab="buttons">Кнопки и App ID</button>
+  </div>
+
+  <div id="tab-general" class="panel active">
+    <div class="field">
+      <label for="detailsTemplate">Шаблон верхней строки (details)</label>
+      <input id="detailsTemplate" type="text" placeholder="{project} ({branch}) • {model}" />
+      <div class="chips" data-target="detailsTemplate">
+        <span class="chip">{project}</span>
+        <span class="chip">{branch}</span>
+        <span class="chip">{model}</span>
+        <span class="chip">{lang}</span>
+        <span class="chip">{file}</span>
+      </div>
+    </div>
+    <div class="field">
+      <label for="stateTemplate">Шаблон нижней строки (state)</label>
+      <input id="stateTemplate" type="text" placeholder="{action}" />
+      <div class="chips" data-target="stateTemplate">
+        <span class="chip">{action}</span>
+        <span class="chip">{file}</span>
+        <span class="chip">{lang}</span>
+        <span class="chip">{prompt}</span>
+      </div>
+    </div>
+    <label class="check">
+      <input id="manualEnabled" type="checkbox" />
+      <span><strong>Ручной оверрайд текста</strong> (заморозить свой текст вместо автообновления)</span>
+    </label>
+    <div class="row">
+      <div class="field">
+        <label for="manualDetails">Своя верхняя строка</label>
+        <input id="manualDetails" type="text" placeholder="Реверсю бинарь..." />
+      </div>
+      <div class="field">
+        <label for="manualState">Своя нижняя строка</label>
+        <input id="manualState" type="text" placeholder="Не беспокоить" />
+      </div>
+    </div>
+    <div class="row">
+      <div class="field">
+        <label for="language">Язык статусов</label>
+        <select id="language">
+          <option value="ru">Русский (ru)</option>
+          <option value="en">English (en)</option>
+        </select>
+      </div>
+      <label class="check" style="margin-top:20px">
+        <input id="showLanguageIcon" type="checkbox" />
+        <span>Показывать мини-иконку языка</span>
+      </label>
+    </div>
+  </div>
+
+  <div id="tab-opsec" class="panel">
+    <label class="check">
+      <input id="opsecMode" type="checkbox" />
+      <span><strong>Приватный режим (OPSEC)</strong> — скрыть проект, ветку, файлы, модель, промпт и ссылку на репо</span>
+    </label>
+    <div class="row">
+      <label class="check"><input id="showWorkspace" type="checkbox" /><span>Показывать имя папки</span></label>
+      <label class="check"><input id="showGitBranch" type="checkbox" /><span>Показывать ветку Git</span></label>
+      <label class="check"><input id="showFileName" type="checkbox" /><span>Показывать имена файлов</span></label>
+      <label class="check"><input id="showModel" type="checkbox" /><span>Показывать модель</span></label>
+      <label class="check"><input id="showPrompt" type="checkbox" /><span>Разрешить {prompt}</span></label>
+    </div>
+    <div class="field">
+      <label for="ignoredWorkspaces">Маски исключённых папок (по одной в строке, glob: **/secret*, *nda*)</label>
+      <textarea id="ignoredWorkspaces" placeholder="**/private*&#10;*client-nda*"></textarea>
+    </div>
+    <div class="field">
+      <label for="ignoredWorkspaceAction">Действие при совпадении маски</label>
+      <select id="ignoredWorkspaceAction">
+        <option value="mask">Маскировать карточку («Приватный проект»)</option>
+        <option value="hide">Полностью скрыть карточку в Discord</option>
+      </select>
+    </div>
+  </div>
+
+  <div id="tab-buttons" class="panel">
+    <label class="check">
+      <input id="showRepoButton" type="checkbox" />
+      <span>Автокнопка «Открыть репозиторий» (для публичных GitHub/GitLab remote)</span>
+    </label>
+    <div class="row">
+      <div class="field">
+        <label for="btn1Label">Кнопка 1 — текст (до 32 симв.)</label>
+        <input id="btn1Label" type="text" placeholder="GitHub" />
+      </div>
+      <div class="field">
+        <label for="btn1Url">Кнопка 1 — URL (https://...)</label>
+        <input id="btn1Url" type="text" placeholder="https://github.com/..." />
+      </div>
+    </div>
+    <div class="row">
+      <div class="field">
+        <label for="btn2Label">Кнопка 2 — текст</label>
+        <input id="btn2Label" type="text" placeholder="Docs" />
+      </div>
+      <div class="field">
+        <label for="btn2Url">Кнопка 2 — URL (https://...)</label>
+        <input id="btn2Url" type="text" placeholder="https://..." />
+      </div>
+    </div>
+    <div class="row">
+      <div class="field">
+        <label for="clientId">Discord Application ID</label>
+        <input id="clientId" type="text" placeholder="1584147702902562878" />
+      </div>
+      <div class="field">
+        <label for="largeImageKey">Ключ или HTTPS URL большой иконки</label>
+        <input id="largeImageKey" type="text" placeholder="antigravity" />
+      </div>
+    </div>
+    <div class="row">
+      <div class="field">
+        <label for="idleAfterSec">Переход в ожидание (сек)</label>
+        <input id="idleAfterSec" type="number" min="15" max="3600" />
+      </div>
+      <div class="field">
+        <label for="clearAfterMin">Очистка по простою (мин, 0 = не чистить)</label>
+        <input id="clearAfterMin" type="number" min="0" max="1440" />
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <div id="toast" class="toast">Готово</div>
+    <button id="btnSave" class="primary">Сохранить и применить</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  // Minimal SEP-1865 MCP Apps JSON-RPC bridge over postMessage
+  let nextId = 1;
+  const pending = new Map();
+
+  function post(msg) {
+    window.parent.postMessage(msg, '*');
+  }
+
+  function request(method, params) {
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      post({ jsonrpc: '2.0', id, method, params });
+      setTimeout(() => {
+        if (pending.has(id)) {
+          pending.delete(id);
+          reject(new Error('Request timeout: ' + method));
+        }
+      }, 8000);
+    });
+  }
+
+  function applyHostContext(ctx) {
+    if (!ctx) return;
+    const vars = ctx.styles && ctx.styles.variables;
+    if (vars && typeof vars === 'object') {
+      const root = document.documentElement.style;
+      for (const [k, v] of Object.entries(vars)) {
+        if (typeof v === 'string') root.setProperty(k, v);
+      }
+    }
+  }
+
+  window.addEventListener('message', (ev) => {
+    const msg = ev.data;
+    if (!msg || msg.jsonrpc !== '2.0') return;
+
+    if (msg.id != null && !msg.method && pending.has(msg.id)) {
+      const p = pending.get(msg.id);
+      pending.delete(msg.id);
+      if (msg.error) p.reject(new Error(msg.error.message || 'RPC error'));
+      else p.resolve(msg.result);
+      return;
+    }
+
+    if (msg.method === 'ping' && msg.id != null) {
+      post({ jsonrpc: '2.0', id: msg.id, result: {} });
+      return;
+    }
+
+    if (msg.method === 'ui/notifications/host-context-changed') {
+      applyHostContext(msg.params);
+      return;
+    }
+
+    if (msg.method === 'ui/notifications/tool-result') {
+      const sc = msg.params && msg.params.structuredContent;
+      if (sc) hydrate(sc);
+    }
+  });
+
+  async function callTool(name, args) {
+    const res = await request('tools/call', { name, arguments: args || {} });
+    return res && res.structuredContent ? res.structuredContent : res;
+  }
+
+  // UI state & DOM helpers
+  const $ = (id) => document.getElementById(id);
+  let stateData = { config: {}, runtime: null, leader: null };
+
+  function setToast(text, kind) {
+    const el = $('toast');
+    el.textContent = text;
+    el.className = 'toast' + (kind ? ' ' + kind : '');
+  }
+
+  function renderTemplateLocal(tpl, vars) {
+    let out = String(tpl || '').replace(/\{(project|branch|model|lang|file|action|prompt)\}/g, (_, k) => (vars[k] || '').trim());
+    out = out.replace(/\(\s*\)|\[\s*\]/g, '');
+    out = out.replace(/\s*[•|—]\s*(?=[•|—]|$)/g, '');
+    out = out.replace(/^\s*[•|—]\s*/g, '');
+    return out.replace(/\s{2,}/g, ' ').trim();
+  }
+
+  function collectFormConfig() {
+    const customButtons = [];
+    const b1l = $('btn1Label').value.trim(), b1u = $('btn1Url').value.trim();
+    const b2l = $('btn2Label').value.trim(), b2u = $('btn2Url').value.trim();
+    if (b1l && b1u) customButtons.push({ label: b1l, url: b1u });
+    if (b2l && b2u) customButtons.push({ label: b2l, url: b2u });
+
+    const masks = $('ignoredWorkspaces').value
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    return {
+      ...stateData.config,
+      clientId: $('clientId').value.trim(),
+      language: $('language').value,
+      opsecMode: $('opsecMode').checked,
+      showWorkspace: $('showWorkspace').checked,
+      showGitBranch: $('showGitBranch').checked,
+      showFileName: $('showFileName').checked,
+      showModel: $('showModel').checked,
+      showPrompt: $('showPrompt').checked,
+      showLanguageIcon: $('showLanguageIcon').checked,
+      showRepoButton: $('showRepoButton').checked,
+      ignoredWorkspaces: masks,
+      ignoredWorkspaceAction: $('ignoredWorkspaceAction').value,
+      detailsTemplate: $('detailsTemplate').value,
+      stateTemplate: $('stateTemplate').value,
+      manualOverride: {
+        enabled: $('manualEnabled').checked,
+        details: $('manualDetails').value,
+        state: $('manualState').value,
+      },
+      customButtons,
+      largeImageKey: $('largeImageKey').value.trim() || 'antigravity',
+      idleAfterSec: Math.max(15, Number($('idleAfterSec').value) || 120),
+      clearAfterMin: Math.max(0, Number($('clearAfterMin').value) || 0),
+    };
+  }
+
+  function updatePreview() {
+    const cfg = collectFormConfig();
+    const rt = stateData.runtime || {};
+    const isEn = cfg.language === 'en';
+    const opsec = cfg.opsecMode;
+
+    $('btnOpsec').className = opsec ? 'opsec-on' : '';
+    $('btnOpsec').textContent = opsec ? 'OPSEC: ВКЛ' : 'OPSEC: ВЫКЛ';
+
+    const vars = {
+      project: !opsec && cfg.showWorkspace ? (rt.project || 'zond') : (isEn ? 'Private Workspace' : 'Приватный проект'),
+      branch: !opsec && cfg.showGitBranch ? (rt.gitBranch || 'main') : '',
+      model: !opsec && cfg.showModel ? 'Gemini Neon' : '',
+      lang: (rt.language && rt.language.name) || 'C++',
+      file: !opsec && cfg.showFileName ? 'main.cpp' : '',
+      action: (rt.activity && rt.activity.state) || (isEn ? 'Editing code' : 'Редактирует код'),
+      prompt: !opsec && cfg.showPrompt ? 'Refactor overlay' : '',
+    };
+
+    const details = cfg.manualOverride.enabled && cfg.manualOverride.details.trim()
+      ? cfg.manualOverride.details.trim()
+      : (renderTemplateLocal(cfg.detailsTemplate, vars) || vars.project);
+    const state = cfg.manualOverride.enabled && cfg.manualOverride.state.trim()
+      ? cfg.manualOverride.state.trim()
+      : (renderTemplateLocal(cfg.stateTemplate, vars) || vars.action);
+
+    $('dcDetails').textContent = details;
+    $('dcState').textContent = state;
+    $('dcBadge').innerHTML = opsec ? '<span class="badge-hidden">OPSEC ACTIVE</span>' : '';
+
+    const smallEl = $('dcSmall');
+    const langIcon = !opsec && cfg.showLanguageIcon && rt.language && rt.language.icon;
+    if (langIcon) {
+      smallEl.src = langIcon;
+      smallEl.title = rt.language.name || '';
+      smallEl.style.display = 'block';
+    } else {
+      smallEl.style.display = 'none';
+    }
+
+    const btns = [];
+    if (!opsec && cfg.showRepoButton && rt.repoUrl) {
+      btns.push({ label: isEn ? 'View Repository' : 'Открыть репозиторий' });
+    }
+    for (const b of cfg.customButtons) {
+      if (btns.length < 2) btns.push(b);
+    }
+    $('dcButtons').innerHTML = btns
+      .map((b) => `<span class="dc-btn">${b.label.replace(/</g, '&lt;')}</span>`)
+      .join('');
+  }
+
+  function hydrate(data) {
+    if (!data) return;
+    if (data.config) stateData.config = data.config;
+    if (data.runtime !== undefined) stateData.runtime = data.runtime;
+    if (data.leader !== undefined) stateData.leader = data.leader;
+
+    const c = stateData.config;
+    $('detailsTemplate').value = c.detailsTemplate || '{project} ({branch}) • {model}';
+    $('stateTemplate').value = c.stateTemplate || '{action}';
+    $('manualEnabled').checked = Boolean(c.manualOverride && c.manualOverride.enabled);
+    $('manualDetails').value = (c.manualOverride && c.manualOverride.details) || '';
+    $('manualState').value = (c.manualOverride && c.manualOverride.state) || '';
+    $('language').value = c.language || 'ru';
+    $('showLanguageIcon').checked = c.showLanguageIcon !== false;
+
+    $('opsecMode').checked = Boolean(c.opsecMode);
+    $('showWorkspace').checked = c.showWorkspace !== false;
+    $('showGitBranch').checked = c.showGitBranch !== false;
+    $('showFileName').checked = c.showFileName !== false;
+    $('showModel').checked = c.showModel !== false;
+    $('showPrompt').checked = Boolean(c.showPrompt);
+    $('ignoredWorkspaces').value = Array.isArray(c.ignoredWorkspaces) ? c.ignoredWorkspaces.join('\n') : '';
+    $('ignoredWorkspaceAction').value = c.ignoredWorkspaceAction || 'mask';
+
+    $('showRepoButton').checked = Boolean(c.showRepoButton);
+    const cb = Array.isArray(c.customButtons) ? c.customButtons : [];
+    $('btn1Label').value = (cb[0] && cb[0].label) || '';
+    $('btn1Url').value = (cb[0] && cb[0].url) || '';
+    $('btn2Label').value = (cb[1] && cb[1].label) || '';
+    $('btn2Url').value = (cb[1] && cb[1].url) || '';
+    $('clientId').value = c.clientId || '';
+    $('largeImageKey').value = c.largeImageKey || 'antigravity';
+    $('idleAfterSec').value = c.idleAfterSec || 120;
+    $('clearAfterMin').value = c.clearAfterMin || 0;
+
+    const rt = stateData.runtime;
+    const connected = Boolean(rt && rt.discordConnected);
+    $('statusDot').className = 'dot' + (connected ? ' ok' : '');
+    const leaderPid = (stateData.leader && stateData.leader.pid) || (rt && rt.pid) || '—';
+    $('statusSub').textContent = connected
+      ? `Подключён как ${rt.discordUser || 'Discord'} • Leader PID ${leaderPid}`
+      : (rt && rt.lastError ? `Не подключён: ${rt.lastError}` : 'Демон остановлен или ждёт подключения');
+
+    updatePreview();
+  }
+
+  // Tabs
+  document.querySelectorAll('.tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach((b) => b.classList.remove('active'));
+      document.querySelectorAll('.panel').forEach((p) => p.classList.remove('active'));
+      btn.classList.add('active');
+      $('tab-' + btn.dataset.tab).classList.add('active');
+    });
+  });
+
+  // Template chips
+  document.querySelectorAll('.chips').forEach((group) => {
+    const input = $(group.dataset.target);
+    group.querySelectorAll('.chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        input.value = (input.value ? input.value + ' ' : '') + chip.textContent;
+        updatePreview();
+      });
+    });
+  });
+
+  // Live preview on input changes
+  document.querySelectorAll('input, select, textarea').forEach((el) => {
+    el.addEventListener('input', updatePreview);
+    el.addEventListener('change', updatePreview);
+  });
+
+  // Timer tick
+  setInterval(() => {
+    const start = stateData.runtime && stateData.runtime.sessionStartSec;
+    if (!start) return;
+    const sec = Math.max(0, Math.floor(Date.now() / 1000) - start);
+    const h = String(Math.floor(sec / 3600)).padStart(2, '0');
+    const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+    const s = String(sec % 60).padStart(2, '0');
+    $('dcTimer').textContent = `${h}:${m}:${s} прошло`;
+  }, 1000);
+
+  // Actions
+  async function saveConfig() {
+    try {
+      setToast('Сохраняю...');
+      const next = collectFormConfig();
+      const res = await callTool('rpc_save_config', { config: next });
+      hydrate(res);
+      setToast('Сохранено и применено к Discord', 'ok');
+    } catch (e) {
+      setToast('Ошибка: ' + e.message, 'err');
+    }
+  }
+
+  $('btnSave').addEventListener('click', saveConfig);
+  $('btnOpsec').addEventListener('click', () => {
+    $('opsecMode').checked = !$('opsecMode').checked;
+    updatePreview();
+    saveConfig();
+  });
+  $('btnTest').addEventListener('click', async () => {
+    try {
+      setToast('Отправляю тест в Discord...');
+      const res = await callTool('rpc_test_presence', {});
+      setToast(res.ok ? `OK: принято для ${res.user || 'Discord'}` : `Ошибка: ${res.error}`, res.ok ? 'ok' : 'err');
+    } catch (e) {
+      setToast('Ошибка теста: ' + e.message, 'err');
+    }
+  });
+  $('btnReload').addEventListener('click', async () => {
+    try {
+      const res = await callTool('rpc_control_daemon', { action: 'reload' });
+      hydrate(res);
+      setToast('Демон перезапущен', 'ok');
+    } catch (e) {
+      setToast('Ошибка: ' + e.message, 'err');
+    }
+  });
+  $('btnStop').addEventListener('click', async () => {
+    try {
+      const res = await callTool('rpc_control_daemon', { action: 'stop' });
+      hydrate(res);
+      setToast('Демон остановлен, карточка очищена', 'ok');
+    } catch (e) {
+      setToast('Ошибка: ' + e.message, 'err');
+    }
+  });
+
+  // Boot handshake with Antigravity MCP Apps host
+  (async function init() {
+    try {
+      const initRes = await request('ui/initialize', {
+        appInfo: { name: 'Discord RPC', version: '2.0.0' },
+        appCapabilities: {},
+        protocolVersion: '2025-11-21',
+      });
+      applyHostContext(initRes && initRes.hostContext);
+      post({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} });
+      const fresh = await callTool('rpc_get_state', {});
+      hydrate(fresh);
+    } catch (e) {
+      setToast('Host init: ' + e.message, 'err');
+    }
+  })();
+})();
+</script>
+</body>
+</html>

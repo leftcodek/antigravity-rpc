@@ -4,6 +4,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DiscordRpcClient } from './rpc-client.mjs';
+import { evaluatePrivacy, renderTemplate } from './opsec.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -11,6 +12,7 @@ const PLUGIN_ROOT = path.resolve(__dirname, '..');
 const CONFIG_PATH = path.join(PLUGIN_ROOT, 'config.json');
 const RUNTIME_DIR = path.join(PLUGIN_ROOT, 'runtime');
 const PID_PATH = path.join(RUNTIME_DIR, 'daemon.pid');
+const LEADER_PATH = path.join(RUNTIME_DIR, 'rpc_leader.json');
 const STATE_PATH = path.join(RUNTIME_DIR, 'state.json');
 const PENDING_PATH = path.join(RUNTIME_DIR, 'pending.json');
 const LOG_PATH = path.join(RUNTIME_DIR, 'daemon.log');
@@ -18,11 +20,27 @@ const LOG_PATH = path.join(RUNTIME_DIR, 'daemon.log');
 export const DAEMON_HOST = '127.0.0.1';
 export const DAEMON_PORT = 47829;
 
-const DEFAULT_CONFIG = {
+export const DEFAULT_CONFIG = {
   clientId: '',
   language: 'ru',
+  opsecMode: false,
+  showWorkspace: true,
+  showGitBranch: true,
   showFileName: true,
   showModel: true,
+  showPrompt: false,
+  showLanguageIcon: true,
+  showRepoButton: false,
+  ignoredWorkspaces: [],
+  ignoredWorkspaceAction: 'mask',
+  detailsTemplate: '{project} ({branch}) • {model}',
+  stateTemplate: '{action}',
+  manualOverride: {
+    enabled: false,
+    details: '',
+    state: '',
+  },
+  customButtons: [],
   largeImageKey: 'antigravity',
   largeImageText: 'Google Antigravity',
   smallImageKey: '',
@@ -46,10 +64,18 @@ function log(msg) {
   }
 }
 
-function loadConfig() {
+export function loadConfig() {
   try {
     const raw = fs.readFileSync(CONFIG_PATH, 'utf8');
-    return { ...DEFAULT_CONFIG, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw);
+    return {
+      ...DEFAULT_CONFIG,
+      ...parsed,
+      manualOverride: {
+        ...DEFAULT_CONFIG.manualOverride,
+        ...(parsed.manualOverride || {}),
+      },
+    };
   } catch {
     return { ...DEFAULT_CONFIG };
   }
@@ -62,29 +88,130 @@ function formatModelName(raw) {
   return s.replace(/^models\//i, '');
 }
 
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function claimLeaderLock() {
+  try {
+    if (fs.existsSync(LEADER_PATH)) {
+      const existing = JSON.parse(fs.readFileSync(LEADER_PATH, 'utf8'));
+      const ageMs = Date.now() - (existing.heartbeatAt || 0);
+      if (existing.pid && existing.pid !== process.pid && isPidAlive(existing.pid) && ageMs < 45_000) {
+        return false;
+      }
+    }
+  } catch {
+    // Stale or corrupt leader file; reclaim it.
+  }
+
+  writeLeaderHeartbeat();
+  return true;
+}
+
+function writeLeaderHeartbeat() {
+  const leader = {
+    pid: process.pid,
+    host: DAEMON_HOST,
+    port: DAEMON_PORT,
+    startedAt: leaderStartedAt,
+    heartbeatAt: Date.now(),
+  };
+  try {
+    fs.writeFileSync(LEADER_PATH, JSON.stringify(leader, null, 2), 'utf8');
+  } catch {
+    // Ignore write failure.
+  }
+}
+
+function releaseLeaderLock() {
+  try {
+    if (fs.existsSync(LEADER_PATH)) {
+      const cur = JSON.parse(fs.readFileSync(LEADER_PATH, 'utf8'));
+      if (cur.pid === process.pid) {
+        fs.unlinkSync(LEADER_PATH);
+      }
+    }
+  } catch {
+    // Ignore.
+  }
+}
+
 export function buildActivityFromEvent(event, config, sessionStartSec) {
   const isEn = config.language === 'en';
-  const project = event.project || (isEn ? 'Antigravity' : 'Antigravity');
-  const model = config.showModel ? formatModelName(event.modelName) : '';
-
-  let details = isEn ? `Workspace: ${project}` : `Проект: ${project}`;
-  if (model) {
-    details = `${details} • ${model}`;
+  const privacy = evaluatePrivacy(event, config);
+  if (privacy.hidden) {
+    return null;
   }
 
-  let state = event.stateText || (isEn ? 'Vibe-coding' : 'Вайбкодит');
-  if (event.idle) {
-    state = isEn ? 'Idle • Waiting for prompt' : 'Ожидает промпт';
+  const action = event.idle
+    ? isEn
+      ? 'Idle • Waiting for prompt'
+      : 'Ожидает промпт'
+    : event.stateText || (isEn ? 'Vibe-coding' : 'Вайбкодит');
+
+  const vars = {
+    project: privacy.project,
+    branch: privacy.branch,
+    model: formatModelName(privacy.model),
+    lang: privacy.lang,
+    file: privacy.file,
+    action,
+    prompt: privacy.prompt,
+  };
+
+  let details;
+  let state;
+
+  if (config.manualOverride?.enabled) {
+    details =
+      (config.manualOverride.details || '').trim() ||
+      renderTemplate(config.detailsTemplate || DEFAULT_CONFIG.detailsTemplate, vars);
+    state =
+      (config.manualOverride.state || '').trim() ||
+      renderTemplate(config.stateTemplate || DEFAULT_CONFIG.stateTemplate, vars);
+  } else {
+    details = renderTemplate(config.detailsTemplate || DEFAULT_CONFIG.detailsTemplate, vars);
+    state = renderTemplate(config.stateTemplate || DEFAULT_CONFIG.stateTemplate, vars);
   }
+
+  if (!details) details = privacy.project || 'Antigravity';
+  if (!state) state = action;
 
   const assets = {};
   if (config.largeImageKey) {
     assets.large_image = config.largeImageKey;
     assets.large_text = config.largeImageText || 'Google Antigravity';
   }
+
   if (config.smallImageKey) {
     assets.small_image = config.smallImageKey;
     if (config.smallImageText) assets.small_text = config.smallImageText;
+  } else if (privacy.langIcon && privacy.lang) {
+    assets.small_image = privacy.langIcon;
+    assets.small_text = privacy.lang;
+  }
+
+  const buttons = [];
+  if (privacy.repoUrl) {
+    buttons.push({
+      label: isEn ? 'View Repository' : 'Открыть репозиторий',
+      url: privacy.repoUrl,
+    });
+  }
+  if (Array.isArray(config.customButtons)) {
+    for (const b of config.customButtons) {
+      if (buttons.length >= 2) break;
+      if (b?.label && b?.url && /^https?:\/\/.+/i.test(String(b.url).trim())) {
+        buttons.push({ label: String(b.label).trim(), url: String(b.url).trim() });
+      }
+    }
   }
 
   return {
@@ -92,9 +219,11 @@ export function buildActivityFromEvent(event, config, sessionStartSec) {
     state,
     timestamps: { start: sessionStartSec },
     assets: Object.keys(assets).length > 0 ? assets : undefined,
+    buttons: buttons.length > 0 ? buttons : undefined,
   };
 }
 
+const leaderStartedAt = Date.now();
 let config = loadConfig();
 let rpc = null;
 let connectInFlight = null;
@@ -118,6 +247,10 @@ function writeRuntimeState() {
     discordUser: rpc?.user?.username || null,
     lastError: rpc?.lastError || null,
     project: currentProject,
+    gitBranch: currentEvent?.gitBranch || '',
+    repoUrl: currentEvent?.repoUrl || '',
+    language: currentEvent?.language || null,
+    opsecMode: Boolean(config.opsecMode),
     sessionStartSec,
     lastEventAt,
     activity: lastActivityPayload,
@@ -207,7 +340,11 @@ async function flushActivity() {
   }
 
   try {
-    await rpc.setActivity(activity, process.pid);
+    if (activity === null) {
+      await rpc.clearActivity(process.pid);
+    } else {
+      await rpc.setActivity(activity, process.pid);
+    }
     lastActivitySentAt = Date.now();
     writeRuntimeState();
   } catch (err) {
@@ -239,8 +376,16 @@ function applyEvent(event) {
   if (event.cmd === 'RELOAD') {
     log('Received RELOAD command');
     config = loadConfig();
-    if (currentEvent) scheduleFlush(true);
-    else ensureRpcConnected().catch(() => {});
+    if (!currentEvent) {
+      currentEvent = {
+        project: currentProject || 'Antigravity',
+        workspacePath: '',
+        modelName: '',
+        stateText: config.language === 'en' ? 'Idle • Waiting for prompt' : 'Ожидает промпт',
+        idle: true,
+      };
+    }
+    scheduleFlush(true);
     return;
   }
 
@@ -252,9 +397,15 @@ function applyEvent(event) {
   }
 
   currentEvent = {
+    workspacePath: event.workspacePath || currentEvent?.workspacePath || '',
     project: currentProject,
     modelName: event.modelName || currentEvent?.modelName || '',
     stateText: event.stateText || currentEvent?.stateText || '',
+    fileName: event.fileName ?? currentEvent?.fileName ?? '',
+    language: event.language || currentEvent?.language || null,
+    gitBranch: event.gitBranch !== undefined ? event.gitBranch : currentEvent?.gitBranch || '',
+    repoUrl: event.repoUrl !== undefined ? event.repoUrl : currentEvent?.repoUrl || '',
+    promptSnippet: event.promptSnippet || currentEvent?.promptSnippet || '',
     idle: Boolean(event.idle),
     hookEventName: event.hookEventName || '',
   };
@@ -321,12 +472,17 @@ async function shutdown(code = 0) {
   } catch {
     // Ignore.
   }
+  releaseLeaderLock();
 
   writeRuntimeState();
   process.exit(code);
 }
 
 function startServer() {
+  if (!claimLeaderLock()) {
+    process.exit(0);
+  }
+
   server = net.createServer((socket) => {
     let data = '';
     socket.on('data', (chunk) => {
@@ -346,22 +502,29 @@ function startServer() {
 
   server.on('error', (err) => {
     if (err.code === 'EADDRINUSE') {
-      // Another daemon instance is already running.
+      releaseLeaderLock();
       process.exit(0);
     }
     log(`IPC server error: ${err.message}`);
+    releaseLeaderLock();
     process.exit(1);
   });
 
   server.listen({ host: DAEMON_HOST, port: DAEMON_PORT, exclusive: true }, () => {
     fs.writeFileSync(PID_PATH, String(process.pid), 'utf8');
-    log(`Daemon started (pid=${process.pid}) on ${DAEMON_HOST}:${DAEMON_PORT}`);
+    writeLeaderHeartbeat();
+    log(`Leader daemon started (pid=${process.pid}) on ${DAEMON_HOST}:${DAEMON_PORT}`);
     writeRuntimeState();
     checkPendingFile();
   });
 }
 
-// Watchdog: idle transition, auto-clear timeout, and Antigravity exit check.
+// Leader heartbeat every 10s
+setInterval(() => {
+  if (!isShuttingDown) writeLeaderHeartbeat();
+}, 10_000).unref();
+
+// Watchdog: idle transition, optional auto-clear timeout, and Antigravity exit check.
 setInterval(async () => {
   if (isShuttingDown) return;
   config = loadConfig();
@@ -382,7 +545,7 @@ setInterval(async () => {
 
   const agyAlive = await isAntigravityRunning();
   if (!agyAlive && now - lastEventAt > 60 * 1000) {
-    log('Antigravity.exe no longer running; exiting');
+    log('Antigravity.exe no longer running; clearing presence and exiting');
     await shutdown(0);
   }
 }, 30 * 1000).unref();

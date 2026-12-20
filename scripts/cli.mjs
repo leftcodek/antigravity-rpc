@@ -11,6 +11,7 @@ const PLUGIN_ROOT = path.resolve(__dirname, '..');
 const CONFIG_PATH = path.join(PLUGIN_ROOT, 'config.json');
 const RUNTIME_DIR = path.join(PLUGIN_ROOT, 'runtime');
 const STATE_PATH = path.join(RUNTIME_DIR, 'state.json');
+const LEADER_PATH = path.join(RUNTIME_DIR, 'rpc_leader.json');
 const PID_PATH = path.join(RUNTIME_DIR, 'daemon.pid');
 const PENDING_PATH = path.join(RUNTIME_DIR, 'pending.json');
 const DAEMON_SCRIPT = path.join(__dirname, 'daemon.mjs');
@@ -83,16 +84,29 @@ async function cmdStatus() {
     }
   }
 
+  let leader = null;
+  try {
+    leader = JSON.parse(fs.readFileSync(LEADER_PATH, 'utf8'));
+  } catch {
+    leader = null;
+  }
+
   console.log(
     JSON.stringify(
       {
         pluginRoot: PLUGIN_ROOT,
         clientIdConfigured: Boolean(cfg.clientId && /^\d{17,20}$/.test(String(cfg.clientId).trim())),
         language: cfg.language || 'ru',
+        opsecMode: Boolean(cfg.opsecMode),
+        showWorkspace: cfg.showWorkspace !== false,
+        showGitBranch: cfg.showGitBranch !== false,
         showFileName: cfg.showFileName !== false,
         showModel: cfg.showModel !== false,
+        showLanguageIcon: cfg.showLanguageIcon !== false,
+        showRepoButton: Boolean(cfg.showRepoButton),
         largeImageKey: cfg.largeImageKey || 'antigravity',
         daemonAlive,
+        leader,
         runtimeState: state,
       },
       null,
@@ -129,8 +143,17 @@ async function cmdSetClientId(id) {
 async function cmdConfig(key, value) {
   const allowed = new Set([
     'language',
+    'opsecMode',
+    'showWorkspace',
+    'showGitBranch',
     'showFileName',
     'showModel',
+    'showPrompt',
+    'showLanguageIcon',
+    'showRepoButton',
+    'ignoredWorkspaceAction',
+    'detailsTemplate',
+    'stateTemplate',
     'largeImageKey',
     'largeImageText',
     'smallImageKey',

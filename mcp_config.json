@@ -3,7 +3,7 @@
     "discord-rpc-autostart": {
       "command": "node",
       "args": [
-        "scripts/mcp-bridge.mjs"
+        "${PLUGIN_ROOT}/scripts/mcp-bridge.mjs"
       ]
     }
   }

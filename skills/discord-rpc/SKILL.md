@@ -1,31 +1,16 @@
 ---
 name: discord-rpc
-description: Configure, test, inspect, or stop the Antigravity Discord Rich Presence plugin (set Discord Application ID, toggle filename/model visibility, switch RU/EN labels, check daemon status).
+description: Configure, open the MCP App UI panel (`open_discord_rpc`), toggle OPSEC privacy mode, test, inspect, or stop the Antigravity Discord Rich Presence plugin.
 ---
 
 # Discord RPC Plugin Skill
 
-Use this skill when the user wants to set up, configure, troubleshoot, or stop Discord Rich Presence for Antigravity.
+Use this skill when the user wants to open the Discord RPC control panel, toggle OPSEC mode, configure templates/buttons/Application ID, troubleshoot, or stop Discord Rich Presence.
 
-Plugin root: `~/.gemini/config/plugins/discord-rpc/` (`%USERPROFILE%\.gemini\config\plugins\discord-rpc\` on Windows).
-
-## Commands
-
-Run from the plugin root (or pass full path to `scripts/cli.mjs`):
-
-- **Check status**:
-  `node "%USERPROFILE%\.gemini\config\plugins\discord-rpc\scripts\cli.mjs" status`
-- **Set Discord Application ID** (17–20 digits from Discord Developer Portal):
-  `node "%USERPROFILE%\.gemini\config\plugins\discord-rpc\scripts\cli.mjs" set-client-id <ID>`
-- **Test live Discord IPC handshake & SET_ACTIVITY**:
-  `node "%USERPROFILE%\.gemini\config\plugins\discord-rpc\scripts\cli.mjs" test`
-- **Change settings** (`language` = `ru`/`en`, `showFileName` = `true`/`false`, `showModel` = `true`/`false`, `largeImageKey` = asset key or `https://...` URL, `idleAfterSec`, `clearAfterMin`):
-  `node "%USERPROFILE%\.gemini\config\plugins\discord-rpc\scripts\cli.mjs" config <key> <value>`
-- **Stop background daemon and clear presence**:
-  `node "%USERPROFILE%\.gemini\config\plugins\discord-rpc\scripts\cli.mjs" stop`
-
-## First-Time Discord Setup (if `clientId` is empty)
-
-1. Open https://discord.com/developers/applications and click **New Application**, name it `Antigravity` (this name appears as `Playing Antigravity` in Discord).
-2. Copy **Application ID** from **General Information** and run `set-client-id <ID>`.
-3. In **Rich Presence -> Art Assets -> Add Image(s)**, upload `assets/antigravity.png` from this plugin folder and name the asset `antigravity` (or set `largeImageKey` to a direct `https://` image URL).
+- **Open interactive UI panel**: call the `open_discord_rpc` MCP tool (also available in the left sidebar and side pane `+` menu as **Discord RPC**).
+- **CLI fallback** (`%USERPROFILE%\.gemini\config\plugins\discord-rpc\scripts\cli.mjs`):
+  - `status` — inspect daemon, `rpc_leader.json`, and Discord IPC connection
+  - `set-client-id <ID>` — update Discord Application ID
+  - `config <key> <value>` — update `opsecMode`, `showWorkspace`, `showGitBranch`, `showFileName`, `showModel`, `showLanguageIcon`, `showRepoButton`, `language`, `detailsTemplate`, `stateTemplate`, `ignoredWorkspaceAction`
+  - `test` — run live `SET_ACTIVITY` test
+  - `stop` — clear Discord presence and stop daemon

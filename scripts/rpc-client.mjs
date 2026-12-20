@@ -268,6 +268,7 @@ export class DiscordRpcClient {
           state: clampDiscordText(activity.state),
           timestamps: activity.timestamps,
           assets: activity.assets,
+          buttons: activity.buttons,
           instance: false,
         }
       : null;
@@ -283,6 +284,21 @@ export class DiscordRpcClient {
         if (clean.assets.small_text) a.small_text = clampDiscordText(clean.assets.small_text);
         if (Object.keys(a).length > 0) clean.assets = a;
         else delete clean.assets;
+      }
+      if (Array.isArray(clean.buttons) && clean.buttons.length > 0) {
+        const validButtons = [];
+        for (const b of clean.buttons) {
+          if (validButtons.length >= 2) break;
+          const label = clampDiscordText(b?.label, 32);
+          const url = typeof b?.url === 'string' ? b.url.trim() : '';
+          if (label && /^https?:\/\/.+/i.test(url)) {
+            validButtons.push({ label, url });
+          }
+        }
+        if (validButtons.length > 0) clean.buttons = validButtons;
+        else delete clean.buttons;
+      } else {
+        delete clean.buttons;
       }
     }
 

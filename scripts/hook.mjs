@@ -3,6 +3,12 @@ import net from 'node:net';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import {
+  detectLanguageFromFile,
+  detectLanguageFromWorkspace,
+  detectGitContext,
+} from './languages.mjs';
+import { readTranscriptTail } from './transcript.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -22,24 +28,27 @@ function loadConfig() {
   }
 }
 
-export function extractProjectName(payload) {
-  const candidates = [];
+export function extractWorkspacePath(payload) {
   if (Array.isArray(payload?.workspacePaths)) {
-    candidates.push(...payload.workspacePaths);
+    for (const p of payload.workspacePaths) {
+      if (typeof p === 'string' && p.trim()) return p.replace(/[\\/]+$/, '');
+    }
   }
-  if (payload?.cwd) candidates.push(payload.cwd);
-
-  for (const p of candidates) {
-    if (typeof p !== 'string' || !p.trim()) continue;
-    const normalized = p.replace(/[\\/]+$/, '');
-    const base = path.basename(normalized);
-    if (base && base !== '.' && base !== '..') return base;
+  if (typeof payload?.cwd === 'string' && payload.cwd.trim()) {
+    return payload.cwd.replace(/[\\/]+$/, '');
   }
-  return 'Antigravity';
+  return '';
 }
 
-function pickFileName(args, showFileName) {
-  if (!showFileName || !args || typeof args !== 'object') return '';
+export function extractProjectName(payload) {
+  const ws = extractWorkspacePath(payload);
+  if (!ws) return 'Antigravity';
+  const base = path.basename(ws);
+  return base && base !== '.' && base !== '..' ? base : 'Antigravity';
+}
+
+function pickFilePath(args) {
+  if (!args || typeof args !== 'object') return '';
   const raw =
     args.Path ||
     args.AbsolutePath ||
@@ -48,22 +57,44 @@ function pickFileName(args, showFileName) {
     args.path ||
     args.SearchPath ||
     '';
-  if (typeof raw !== 'string' || !raw.trim()) return '';
-  return path.basename(raw.replace(/[\\/]+$/, ''));
+  return typeof raw === 'string' ? raw.trim() : '';
+}
+
+function describeReverseMcpTool(toolName, isEn) {
+  if (/ghidra/i.test(toolName)) {
+    return isEn ? 'Reversing in Ghidra' : 'Реверсит в Ghidra';
+  }
+  if (/ida[_-]?pro|^mcp_ida|ida_/i.test(toolName)) {
+    return isEn ? 'Reversing in IDA Pro' : 'Реверсит в IDA Pro';
+  }
+  if (/lynx/i.test(toolName)) {
+    return isEn ? 'Memory analysis (Lynx)' : 'Анализ памяти (Lynx)';
+  }
+  if (/robloxstudio|roblox/i.test(toolName)) {
+    return isEn ? 'Working in Roblox Studio' : 'Работает в Roblox Studio';
+  }
+  if (/^mcp_/i.test(toolName)) {
+    const server = toolName.replace(/^mcp_/i, '').split('_')[0];
+    return isEn ? `MCP: ${server}` : `MCP: ${server}`;
+  }
+  return '';
 }
 
 export function describeHookEvent(payload, cfg = {}) {
   const isEn = cfg.language === 'en';
-  const showFile = cfg.showFileName !== false;
+  const showFile = !cfg.opsecMode && cfg.showFileName !== false;
   const eventName = payload?.hookEventName || '';
   const tool = payload?.toolCall || {};
   const toolName = String(tool.name || '').toLowerCase();
   const args = tool.args || {};
+  const filePath = pickFilePath(args);
+  const file = showFile && filePath ? path.basename(filePath.replace(/[\\/]+$/, '')) : '';
 
   if (eventName === 'SessionStart') {
     return {
       stateText: isEn ? 'Starting a new session' : 'Начал новую сессию',
       idle: false,
+      filePath,
     };
   }
 
@@ -79,6 +110,34 @@ export function describeHookEvent(payload, cfg = {}) {
             ? 'Thinking...'
             : 'Думает над задачей...',
       idle: false,
+      filePath,
+    };
+  }
+
+  if (eventName === 'PostInvocation') {
+    return {
+      stateText: isEn ? 'Reviewing next step...' : 'Планирует следующий шаг...',
+      idle: false,
+      filePath,
+    };
+  }
+
+  if (eventName === 'PostToolUse') {
+    const mcpLabel = describeReverseMcpTool(toolName, isEn);
+    if (mcpLabel) {
+      return { stateText: mcpLabel, idle: false, filePath };
+    }
+    if (payload?.error) {
+      return {
+        stateText: isEn ? 'Handling tool error...' : 'Разбирает ошибку...',
+        idle: false,
+        filePath,
+      };
+    }
+    return {
+      stateText: isEn ? 'Processing tool result...' : 'Обрабатывает результат...',
+      idle: false,
+      filePath,
     };
   }
 
@@ -88,25 +147,31 @@ export function describeHookEvent(payload, cfg = {}) {
       return {
         stateText: isEn ? 'Paused • Waiting for prompt' : 'На паузе • Ждёт команду',
         idle: true,
+        filePath,
       };
     }
     if (reason === 'ERROR') {
       return {
         stateText: isEn ? 'Stopped on error' : 'Остановился на ошибке',
         idle: true,
+        filePath,
       };
     }
     return {
       stateText: isEn ? 'Done • Waiting for prompt' : 'Готово • Ожидает промпт',
       idle: true,
+      filePath,
     };
   }
 
   if (eventName === 'PreToolUse') {
-    const file = pickFileName(args, showFile);
+    const mcpLabel = describeReverseMcpTool(toolName, isEn);
+    if (mcpLabel) {
+      return { stateText: mcpLabel, idle: false, filePath };
+    }
 
     if (toolName === 'update_focus' && typeof args.focus === 'string' && args.focus.trim()) {
-      return { stateText: args.focus.trim(), idle: false };
+      return { stateText: args.focus.trim(), idle: false, filePath };
     }
 
     if (toolName === 'read_file' || toolName === 'view_file' || toolName === 'view_file_outline') {
@@ -116,9 +181,10 @@ export function describeHookEvent(payload, cfg = {}) {
             ? `Reading ${file}`
             : `Читает ${file}`
           : isEn
-            ? 'Reading code'
-            : 'Читает код',
+            ? 'Reading project'
+            : 'Читает проект',
         idle: false,
+        filePath,
       };
     }
 
@@ -136,6 +202,7 @@ export function describeHookEvent(payload, cfg = {}) {
             ? 'Editing code'
             : 'Редактирует код',
         idle: false,
+        filePath,
       };
     }
 
@@ -149,6 +216,7 @@ export function describeHookEvent(payload, cfg = {}) {
             ? 'Writing file'
             : 'Пишет файл',
         idle: false,
+        filePath,
       };
     }
 
@@ -156,8 +224,9 @@ export function describeHookEvent(payload, cfg = {}) {
       const summary = typeof args.toolSummary === 'string' ? args.toolSummary.trim() : '';
       if (summary) {
         return {
-          stateText: isEn ? `Running: ${summary}` : `Выполняет: ${summary}`,
+          stateText: isEn ? `Terminal: ${summary}` : `Терминал: ${summary}`,
           idle: false,
+          filePath,
         };
       }
       const cmdLine = typeof args.CommandLine === 'string' ? args.CommandLine.trim() : '';
@@ -169,36 +238,35 @@ export function describeHookEvent(payload, cfg = {}) {
             : `Запускает ${firstToken}`
           : isEn
             ? 'Running terminal command'
-            : 'Запускает команду',
+            : 'Команда в терминале',
         idle: false,
+        filePath,
       };
     }
 
     if (toolName === 'search_web' || toolName === 'read_url_content') {
       return {
-        stateText: isEn ? 'Searching the web' : 'Ищет в интернете',
+        stateText: isEn ? 'Searching the web' : 'Веб-поиск',
         idle: false,
+        filePath,
       };
     }
 
-    if (
-      toolName === 'grep_search' ||
-      toolName === 'find_by_name' ||
-      toolName === 'list_dir'
-    ) {
+    if (toolName === 'grep_search' || toolName === 'find_by_name' || toolName === 'list_dir') {
       return {
-        stateText: isEn ? 'Searching codebase' : 'Ищет по коду',
+        stateText: isEn ? 'Searching codebase' : 'Ищет по проекту',
         idle: false,
+        filePath,
       };
     }
 
     if (toolName === 'invoke_subagent') {
       const typeName = String(args.TypeName || '').toLowerCase();
       if (typeName === 'browser') {
-        return { stateText: isEn ? 'Browsing the web' : 'Работает в браузере', idle: false };
+        return { stateText: isEn ? 'Browsing the web' : 'Работает в браузере', idle: false, filePath };
       }
       if (typeName === 'image-generator') {
-        return { stateText: isEn ? 'Generating image' : 'Генерирует картинку', idle: false };
+        return { stateText: isEn ? 'Generating image' : 'Генерирует картинку', idle: false, filePath };
       }
       const role = typeof args.Role === 'string' ? args.Role.trim() : '';
       return {
@@ -210,6 +278,7 @@ export function describeHookEvent(payload, cfg = {}) {
             ? 'Running subagent'
             : 'Запускает субагента',
         idle: false,
+        filePath,
       };
     }
 
@@ -217,6 +286,7 @@ export function describeHookEvent(payload, cfg = {}) {
       return {
         stateText: isEn ? 'Waiting for your answer' : 'Ждёт ответ пользователя',
         idle: true,
+        filePath,
       };
     }
 
@@ -229,12 +299,14 @@ export function describeHookEvent(payload, cfg = {}) {
           ? 'Vibe-coding'
           : 'Вайбкодит',
       idle: false,
+      filePath,
     };
   }
 
   return {
     stateText: isEn ? 'Vibe-coding' : 'Вайбкодит',
     idle: false,
+    filePath,
   };
 }
 
@@ -303,15 +375,42 @@ async function main() {
   const eventName = payload?.hookEventName || '';
   const cfg = loadConfig();
 
-  // Only spawn/notify if clientId looks configured (avoids idle daemon before setup).
   const hasClientId = typeof cfg.clientId === 'string' && /^\d{17,20}$/.test(cfg.clientId.trim());
   if (hasClientId) {
+    const workspacePath = extractWorkspacePath(payload);
     const desc = describeHookEvent(payload, cfg);
+    const lang =
+      detectLanguageFromFile(desc.filePath) || detectLanguageFromWorkspace(workspacePath);
+    const git = detectGitContext(workspacePath);
+
+    let promptSnippet = '';
+    if (typeof payload?.lastUserInput === 'string' && payload.lastUserInput.trim()) {
+      promptSnippet = payload.lastUserInput.replace(/\s+/g, ' ').trim().slice(0, 64);
+    }
+
+    // Read transcript.jsonl tail for richer context on PostInvocation / PostToolUse / missing prompt
+    if (payload?.transcriptPath && (!promptSnippet || eventName === 'PostInvocation')) {
+      const tail = readTranscriptTail(payload.transcriptPath);
+      if (tail) {
+        if (!promptSnippet && tail.lastUserText) promptSnippet = tail.lastUserText;
+        if (eventName === 'PostInvocation' && tail.lastToolName) {
+          const mcpTail = describeReverseMcpTool(tail.lastToolName, cfg.language === 'en');
+          if (mcpTail) desc.stateText = mcpTail;
+        }
+      }
+    }
+
     const message = {
       hookEventName: eventName,
+      workspacePath,
       project: extractProjectName(payload),
       modelName: payload?.modelName || '',
       stateText: desc.stateText,
+      fileName: desc.filePath ? path.basename(desc.filePath.replace(/[\\/]+$/, '')) : '',
+      language: lang,
+      gitBranch: git.branch,
+      repoUrl: git.repoUrl,
+      promptSnippet,
       idle: desc.idle,
     };
 
